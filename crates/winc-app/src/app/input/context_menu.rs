@@ -655,6 +655,8 @@ pub enum MenuCommand {
     ///
     /// 操作名与表格工具栏共用，见 `view::preview::markdown` 的 `table_tools`。
     Table(&'static str),
+    /// 把右键点击的独立图片居中。
+    CenterImage,
     /// 把右键点击的图片的宽度改为正文宽度的百分比，0 表示去掉写明的大小。
     ImageWidth(u32),
     /// 可编辑的预览：粘贴为纯文本。
@@ -976,6 +978,7 @@ impl MenuCommand {
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
+            MenuCommand::CenterImage => t!("menu-image-center"),
             MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
             MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {

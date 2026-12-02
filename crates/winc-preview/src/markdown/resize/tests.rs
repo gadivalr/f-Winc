@@ -69,3 +69,37 @@ fn removing_the_size_turns_plain_html_back_into_markdown() {
     let sized = apply(text, Some(Width::Px(200)));
     assert_eq!(apply(&sized, None), text);
 }
+
+#[test]
+fn centering_a_standalone_markdown_image_keeps_its_details() {
+    let text = "![logo|120x60](logo.png \"title\")\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.len() - 1);
+    assert_eq!(
+        centered,
+        "<p align=\"center\">\n  <img src=\"logo.png\" alt=\"logo\" title=\"title\" width=\"120\" height=\"60\">\n</p>\n"
+    );
+    assert!(center("caption ![logo](logo.png)").is_none());
+}
+
+#[test]
+fn centering_a_standalone_html_image_preserves_the_tag() {
+    let text = "<img src=\"logo.png\" alt=\"logo\" width=\"120\">\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.len() - 1);
+    assert_eq!(
+        centered,
+        "<p align=\"center\">\n  <img src=\"logo.png\" alt=\"logo\" width=\"120\">\n</p>\n"
+    );
+}
+
+#[test]
+fn centering_a_pasted_image_keeps_the_following_paragraph() {
+    let text = "![image-3](image-3.png)\n\n正文\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.find("\n\n正文").unwrap());
+    assert_eq!(
+        centered,
+        "<p align=\"center\">\n  <img src=\"image-3.png\" alt=\"image-3\">\n</p>\n\n\n正文\n"
+    );
+}

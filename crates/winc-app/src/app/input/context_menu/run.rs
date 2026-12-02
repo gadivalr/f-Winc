@@ -151,6 +151,7 @@ impl App {
                     self.live_table_tool(op);
                 }
                 MenuCommand::ImageWidth(percent) => self.resize_image_to(percent),
+                MenuCommand::CenterImage => self.center_image(),
                 MenuCommand::PastePlain => self.paste_plain(),
                 MenuCommand::OpenImage => {
                     if let Some(path) = self.preview.markdown.menu_picture.take() {

@@ -903,6 +903,7 @@ impl App {
             Setting::UiFont,
             Setting::TerminalFont,
             Setting::MarkdownFont,
+            Setting::MarkdownMathFont,
         ];
         fonts
             .into_iter()
@@ -916,6 +917,7 @@ impl App {
             Setting::UiFont => &self.config.ui_font,
             Setting::TerminalFont => &self.config.terminal_font,
             Setting::MarkdownFont => &self.config.markdown_font,
+            Setting::MarkdownMathFont => &self.config.markdown_math_font,
             _ => &self.config.editor_font,
         }
     }
@@ -925,6 +927,7 @@ impl App {
             Setting::UiFont => &mut self.config.ui_font,
             Setting::TerminalFont => &mut self.config.terminal_font,
             Setting::MarkdownFont => &mut self.config.markdown_font,
+            Setting::MarkdownMathFont => &mut self.config.markdown_math_font,
             _ => &mut self.config.editor_font,
         }
     }

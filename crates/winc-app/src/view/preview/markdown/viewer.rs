@@ -159,6 +159,7 @@ fn lay_diagram(
         frame,
         base,
         prose: PROSE_FONT,
+        math_font: crate::app::math_font_kind(&app.config),
         token: &token,
         surface: p.editor_bg,
         accent: p.accent,

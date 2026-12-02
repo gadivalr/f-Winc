@@ -606,11 +606,16 @@ impl App {
                     MenuEntry::Separator,
                     MenuEntry::Item(MenuCommand::SelectAll, true),
                 ]);
-                // 右键点击图片时提供「在新标签中打开图片」和「图片大小」，两项同在一组。
+                // 右键点击图片时提供打开、居中独立图片和调整大小的操作。
                 let (picture, image) = (
                     self.preview.markdown.menu_picture.is_some(),
                     self.preview.markdown.menu_image.is_some(),
                 );
+                let centerable = self
+                    .preview
+                    .markdown
+                    .menu_image
+                    .is_some_and(|image| self.can_center_image(image));
                 if picture || image {
                     menu.push(MenuEntry::Separator);
                 }
@@ -619,6 +624,9 @@ impl App {
                     menu.push(MenuEntry::Item(MenuCommand::CopyImage, true));
                 }
                 if image {
+                    if centerable {
+                        menu.push(MenuEntry::Item(MenuCommand::CenterImage, true));
+                    }
                     use crate::app::preview::markdown::resize::PRESETS;
                     let sizes = PRESETS.map(|p| MenuEntry::Item(MenuCommand::ImageWidth(p), true));
                     menu.push(MenuEntry::Submenu(

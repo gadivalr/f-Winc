@@ -520,6 +520,7 @@ const MARKDOWN: &[Field] = &[
     },
     bool_field!("remoteImages", markdown_remote_images),
     string_field!("font", markdown_font),
+    string_field!("mathFont", markdown_math_font),
     Field {
         key: "size",
         read: |config, value, name, problems| {

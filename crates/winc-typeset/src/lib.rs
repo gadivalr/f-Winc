@@ -646,6 +646,8 @@ pub struct Cx<'a, 'f> {
     pub base: f32,
     /// 正文的字体种类：应用用 `FontSet::add` 注册的正文字体。
     pub prose: FontKind,
+    /// 数学字体：由应用配置，未指定时使用渲染层的系统数学字体。
+    pub math_font: FontKind,
     /// 返回语法标记对应的颜色，用于代码的高亮。
     pub token: &'a dyn Fn(TokenKind) -> Color,
     /// 编辑区的底色，图的填充色由它与强调色混合得到。

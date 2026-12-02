@@ -105,6 +105,7 @@ pub(super) fn with_cx<R>(
         frame,
         base: key.base,
         prose: PROSE_FONT,
+        math_font: crate::app::math_font_kind(&app.config),
         token: &token,
         surface: p.editor_bg,
         accent: p.accent,

@@ -183,6 +183,8 @@ pub struct Config {
     pub split_preview_left: Option<bool>,
     /// Markdown 预览正文的字体，写法同 [`Config::editor_font`]；未设置时与界面字体相同。
     pub markdown_font: Option<String>,
+    /// Markdown 公式的字体，写法同 [`Config::editor_font`]；未设置时使用系统数学字体。
+    pub markdown_math_font: Option<String>,
     /// Markdown 预览正文的字号（点）；未设置时随编辑区字号按比例变化。
     ///
     /// 可用范围见 [`Config::EDITOR_SIZE_RANGE`]。

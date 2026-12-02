@@ -145,9 +145,38 @@ impl App {
         }
     }
 
+    /// 把右键点击的图片写成独立居中块，保留其前后的文字。
+    pub(crate) fn center_image(&mut self) {
+        if let Some(image) = self.preview.markdown.menu_image.take() {
+            self.rewrite_image(image, |text, _| resize::center(text));
+        }
+    }
+
+    /// 是否可以把右键点击的图片写成独立居中块。
+    pub(crate) fn can_center_image(&self, image: ImageAt) -> bool {
+        let Some((_, _, _, text)) = self.image_text(image) else {
+            return false;
+        };
+        resize::center(&text).is_some()
+    }
+
     /// 把图片 `image` 的宽度改为 `width`（`None` 为去掉写明的大小），返回是否修改了原文。
     fn resize_image(&mut self, image: ImageAt, width: Option<Width>) -> bool {
-        let Some((start, end, standalone)) = self.image_source(image) else {
+        self.rewrite_image(image, |text, standalone| {
+            resize::resize(text, width, standalone)
+        })
+    }
+
+    /// 按 `rewrite` 改写图片原文，光标位置不变，并把整个改写作为一步撤销。
+    fn rewrite_image(
+        &mut self,
+        image: ImageAt,
+        rewrite: impl FnOnce(&str, bool) -> Option<(std::ops::Range<usize>, String)>,
+    ) -> bool {
+        let Some((start, _, standalone, text)) = self.image_text(image) else {
+            return false;
+        };
+        let Some((range, new)) = rewrite(&text, standalone) else {
             return false;
         };
         let Some(doc) = self.editor.active_mut() else {
@@ -156,17 +185,9 @@ impl App {
         let Some(rope) = doc.text().rope() else {
             return false;
         };
-        let end = end.min(rope.len_bytes());
-        let text = rope.byte_slice(start.min(end)..end).to_string();
-        let Some((range, new)) = resize::resize(&text, width, standalone) else {
-            return false;
-        };
-        let (a, b) = (
-            rope.byte_to_char(start + range.start),
-            rope.byte_to_char(start + range.end),
-        );
+        let a = rope.byte_to_char(start + range.start);
+        let b = rope.byte_to_char(start + range.end);
         let delta = new.chars().count() as isize - (b - a) as isize;
-        // 改写范围之后的位置随长度变化移动，范围之内的移到范围开头。
         let keep = |pos: usize| match pos {
             pos if pos <= a => pos,
             pos if pos >= b => pos.saturating_add_signed(delta),
@@ -190,8 +211,17 @@ impl App {
         true
     }
 
-    /// 返回图片原文的开头（字节偏移）、所在顶层块的结尾，以及图片是否位于顶层块开头；排版
-    /// 落后于文字时为 `None`。
+    /// 返回图片原文的位置、所在顶层块、是否独立成行和对应文字；排版落后时为 `None`。
+    fn image_text(&self, image: ImageAt) -> Option<(usize, usize, bool, String)> {
+        let (start, end, standalone) = self.image_source(image)?;
+        let rope = self.editor.active()?.text().rope()?;
+        let end = end.min(rope.len_bytes());
+        let start = start.min(end);
+        let text = rope.byte_slice(start..end).to_string();
+        Some((start, end, standalone, text))
+    }
+
+    /// 返回图片原文的位置和所在顶层块；排版落后于文字时为 `None`。
     fn image_source(&self, image: ImageAt) -> Option<(usize, usize, bool)> {
         let md = &self.preview.markdown;
         let revision = self.editor.active()?.revision;

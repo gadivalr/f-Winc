@@ -2,8 +2,8 @@
 //! 项）。
 //!
 //! 按 TeX 的排版规则简化：符号按类别（普通、运算、关系……）在中间留不同宽的空，上下标、
-//! 分式按「数学轴」（减号的高度）定位置，括号、根号按内容的墨迹高度变高。字用数学字体
-//! （`FontKind::Math`，由系统提供），单个字母换成 Unicode 数学斜体字母。
+//! 分式按「数学轴」（减号的高度）定位置，括号、根号按内容的墨迹高度变高。字用应用配置的数学字体，
+//! 单个字母换成 Unicode 数学斜体字母。
 //!
 //! 坐标和尺寸都是逻辑像素。
 
@@ -241,15 +241,28 @@ impl Math<'_, '_, '_> {
     /// 一串字：量宽度和墨迹的高低，成一项文字。
     fn glyphs(&mut self, text: &str, font: Font, env: Env) -> MathBox {
         let size = self.size(env.level);
+        // 手写字体通常没有 Unicode 数学字母区；保留原字符，避免变量回退到界面字体。
+        let custom_math = self.cx.math_font != FontKind::Math && font != Font::Text;
         let kind = if font == Font::Text {
             self.cx.prose
+        } else if custom_math && font == Font::Mono {
+            FontKind::Mono
         } else {
-            FontKind::Math
+            self.cx.math_font
         };
-        let shown: String = text.chars().map(|c| letter(c, font)).collect();
+        let shown: String = text
+            .chars()
+            .map(|c| if custom_math { c } else { letter(c, font) })
+            .collect();
         let mut text_font = cpui_render::Font::new(kind, size);
-        // 换不成数学粗体字母的（中文）模拟加粗。
-        if matches!(font, Font::Bold | Font::BoldItalic) && shown == text {
+        if custom_math {
+            if matches!(font, Font::Bold | Font::BoldItalic) {
+                text_font = text_font.bold();
+            }
+            if matches!(font, Font::Italic | Font::BoldItalic) {
+                text_font = text_font.italic();
+            }
+        } else if matches!(font, Font::Bold | Font::BoldItalic) && shown == text {
             text_font = text_font.bold();
         }
         let frame = &mut *self.cx.frame;
@@ -576,13 +589,13 @@ impl Math<'_, '_, '_> {
         let w = self
             .cx
             .frame
-            .measure(cpui_render::Font::new(FontKind::Math, s * factor), text);
+            .measure(cpui_render::Font::new(self.cx.math_font, s * factor), text);
         let (mut asc, mut desc) = (0f32, 0f32);
         for c in text.chars() {
             if let Some((top, bottom)) = self
                 .cx
                 .frame
-                .ink(cpui_render::Font::new(FontKind::Math, s * factor), c)
+                .ink(cpui_render::Font::new(self.cx.math_font, s * factor), c)
             {
                 asc = asc.max(top);
                 desc = desc.max(bottom);
@@ -788,7 +801,7 @@ impl Math<'_, '_, '_> {
             let w = self
                 .cx
                 .frame
-                .measure(cpui_render::Font::new(FontKind::Math, size), delim);
+                .measure(cpui_render::Font::new(self.cx.math_font, size), delim);
             let (asc, desc) = (glyph.asc * f, glyph.desc * f);
             let dy = (asc - desc) / 2.0 - axis;
             let mut out = MathBox::default();

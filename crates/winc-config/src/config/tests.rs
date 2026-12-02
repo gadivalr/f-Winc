@@ -507,6 +507,7 @@ fn round_trips_through_json() {
         markdown_text_width: Some(TextWidth::Wide),
         split_preview_left: Some(true),
         markdown_font: Some("LXGW Neo XiHei".to_string()),
+        markdown_math_font: Some("Excalifont".to_string()),
         markdown_size: Some(14.0),
         markdown_line_numbers: Some(false),
         markdown_drag: Some(true),

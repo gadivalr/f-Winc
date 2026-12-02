@@ -168,6 +168,7 @@ impl ApplicationHandler<UserEvent> for App {
                 !terminal.is_empty(),
             ),
             ("markdown.font", &self.config.markdown_font, true),
+            ("markdown.mathFont", &self.config.markdown_math_font, true),
         ]
         .into_iter()
         .filter(|&(_, _, own)| own)

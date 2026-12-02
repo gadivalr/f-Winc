@@ -611,6 +611,9 @@ pub const TERMINAL_FONT: FontKind = FontKind::Custom(0);
 /// Markdown 预览正文的字体种类：注册的第二组字体。
 pub const PROSE_FONT: FontKind = FontKind::Custom(1);
 
+/// 自定义公式字体：注册的第三组字体。
+pub const MATH_FONT: FontKind = FontKind::Custom(2);
+
 /// 运行期的字号和行高（逻辑像素）。
 ///
 /// 界面上每处文字都用这里的值，不直接使用上方的默认常量。

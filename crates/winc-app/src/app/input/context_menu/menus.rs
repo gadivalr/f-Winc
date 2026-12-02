@@ -961,7 +961,10 @@ pub fn font_menu(setting: Setting, current: Option<&str>) -> Vec<MenuEntry> {
     let item = |(i, _)| Item(MenuCommand::Font(i), true);
     let fonts = cpui_render::installed_fonts().iter().enumerate();
     let primary = winc_config::font_list(current).first().copied();
-    let ui = matches!(setting, Setting::UiFont | Setting::MarkdownFont);
+    let ui = matches!(
+        setting,
+        Setting::UiFont | Setting::MarkdownFont | Setting::MarkdownMathFont
+    );
     let common = if ui { COMMON_UI_FONTS } else { COMMON_FONTS };
     let (first, rest): (Vec<_>, Vec<_>) = fonts.partition(|(_, family)| {
         common.contains(&family.name.as_str()) || primary == Some(family.name.as_str())

@@ -27,6 +27,18 @@ fn lay_in(
     images: &HashMap<PathBuf, ImageSlot>,
     bleed: (f32, f32),
 ) -> Vec<(Out, f32)> {
+    lay_in_with_math_font(renderer, markdown, width, images, bleed, FontKind::Math)
+}
+
+/// 同 [`lay_in`]，另指定公式字体。
+fn lay_in_with_math_font(
+    renderer: &mut Renderer,
+    markdown: &str,
+    width: f32,
+    images: &HashMap<PathBuf, ImageSlot>,
+    bleed: (f32, f32),
+    math_font: FontKind,
+) -> Vec<(Out, f32)> {
     let parsed = winc_preview::markdown::parse(markdown);
     let toggled = HashSet::new();
     let mut memo = Memo::default();
@@ -37,6 +49,7 @@ fn lay_in(
             frame,
             base: 16.0,
             prose: FontKind::Ui,
+            math_font,
             token: &|_| TOKEN,
             surface: Color::hex(0xffffff),
             accent,
@@ -86,6 +99,30 @@ fn texts(out: &Out) -> Vec<(f32, f32, Color, String)> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn a_custom_math_font_uses_its_own_italic_latin_glyphs() {
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let laid = lay_in_with_math_font(
+        &mut renderer,
+        "$x$",
+        200.0,
+        &HashMap::new(),
+        (0.0, 0.0),
+        FontKind::Custom(2),
+    );
+    let math = laid
+        .iter()
+        .flat_map(|(out, _)| out.items.iter())
+        .find_map(|item| match item {
+            Item::Text { text, font, .. } if font.kind == FontKind::Custom(2) => {
+                Some((text.to_string(), font.italic))
+            }
+            _ => None,
+        });
+
+    assert_eq!(math, Some(("x".to_owned(), true)));
 }
 
 /// 返回不同基线的个数，即文字的行数。

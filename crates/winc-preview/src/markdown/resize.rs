@@ -1,4 +1,4 @@
-//! 改写图片原文中写明的大小：`![alt](src)` 改为带宽度的 `<img>`，`<img>` 改写宽度属性。
+//! 改写图片原文中写明的大小，或把独立图片写成居中 HTML 段落。
 
 use std::ops::Range;
 
@@ -34,6 +34,31 @@ pub fn resize(
 
 /// 改写 `![alt](src "title")`：写宽度时改为 `<img>`，去掉大小时只去掉替代文字末尾的 `|W`。
 fn markdown(text: &str, width: Option<Width>) -> Option<(Range<usize>, String)> {
+    let image = markdown_image(text)?;
+    let raw_alt = alt_source(&text[image.range.clone()])?;
+    let width = match width {
+        Some(width) => width,
+        None => {
+            let (kept, ..) = split_alt_size(&text[raw_alt.clone()])?;
+            return Some((raw_alt.start..raw_alt.end, kept.to_owned()));
+        }
+    };
+    let alt = split_alt_size(&image.alt).map_or(image.alt.as_str(), |(alt, ..)| alt);
+    let mut out = image_tag(&image, alt, Some(width), None);
+    out.push('>');
+    Some((image.range, out))
+}
+
+/// 单张 Markdown 图片的已解析内容。
+struct MarkdownImage {
+    range: Range<usize>,
+    src: String,
+    title: String,
+    alt: String,
+}
+
+/// 解析 `text` 开头的 Markdown 图片。
+fn markdown_image(text: &str) -> Option<MarkdownImage> {
     let (mut alt, mut range, mut found) = (String::new(), 0..0, None);
     let input = super::emphasis::Input::new(text);
     for (event, at) in input.events() {
@@ -51,25 +76,66 @@ fn markdown(text: &str, width: Option<Width>) -> Option<(Range<usize>, String)> 
         }
     }
     let (src, title) = found?;
-    let raw_alt = alt_source(&text[range.clone()])?;
-    let width = match width {
-        Some(width) => width,
-        None => {
-            let (kept, ..) = split_alt_size(&text[raw_alt.clone()])?;
-            return Some((raw_alt.start..raw_alt.end, kept.to_owned()));
-        }
+    Some(MarkdownImage {
+        range,
+        src,
+        title,
+        alt,
+    })
+}
+
+/// 把开头的图片写成独立 HTML 居中块；其后的文字原样保留。
+pub fn center(text: &str) -> Option<(Range<usize>, String)> {
+    let (range, image) = if text.starts_with("![") {
+        let image = markdown_image(text)?;
+        let (alt, width, height) = split_alt_size(&image.alt)
+            .map(|(alt, width, height)| (alt, Some(width), height))
+            .unwrap_or((image.alt.as_str(), None, None));
+        let mut tag = image_tag(&image, alt, width.map(Width::Px), height);
+        tag.push('>');
+        (image.range, tag)
+    } else {
+        let range = img_tags(text).next().filter(|range| range.start == 0)?;
+        (range.clone(), text[range].to_owned())
     };
-    let alt = split_alt_size(&alt).map_or(alt.as_str(), |(alt, ..)| alt);
+    let mut wrapped = text[..range.start].to_owned();
+    wrapped.push_str("<p align=\"center\">\n  ");
+    wrapped.push_str(&image);
+    wrapped.push_str("\n</p>");
+    let after = &text[range.end..];
+    if !after.trim().is_empty() {
+        wrapped.push_str(if after.starts_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        });
+    }
+    wrapped.push_str(after);
+    Some((range, wrapped))
+}
+
+/// 按 HTML 属性规则转义图片地址和替代文字。
+fn image_tag(
+    image: &MarkdownImage,
+    alt: &str,
+    width: Option<Width>,
+    height: Option<u32>,
+) -> String {
     let mut out = format!(
         "<img src=\"{}\" alt=\"{}\"",
-        html_attr(&src),
+        html_attr(&image.src),
         html_attr(alt)
     );
-    if !title.is_empty() {
-        out.push_str(&format!(" title=\"{}\"", html_attr(&title)));
+    if !image.title.is_empty() {
+        out.push_str(&format!(" title=\"{}\"", html_attr(&image.title)));
     }
-    out.push_str(&format!(" width=\"{}\">", value(width)));
-    Some((range, out))
+    if let Some(width) = width {
+        out.push_str(&format!(" width=\"{}\"", value(width)));
+    }
+    if let Some(height) = height {
+        out.push_str(&format!(" height=\"{height}\""));
+    }
+    out
 }
 
 /// 返回 `![alt](…)` 中替代文字的字节范围。
