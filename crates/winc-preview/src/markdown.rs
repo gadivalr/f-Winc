@@ -484,6 +484,8 @@ pub struct Image {
     /// 深色外观时换用的地址：`<picture>` 里 `media="(prefers-color-scheme: dark)"` 的
     /// `<source>` 的地址（README 常这样为深色主题配一张图）。
     pub dark: Option<String>,
+    /// 图注：`<figcaption>` 的文字，显示在图片下方；没有时为 `None`。
+    pub caption: Option<String>,
 }
 
 /// HTML 里写的宽度。
@@ -688,6 +690,8 @@ struct Builder<'s> {
     leaf: Option<Range<usize>>,
     /// 正在处理 HTML 块：块里排出的段落、表格不单独记为叶子块，整个 HTML 块是一个。
     in_html: bool,
+    /// 正在收集 `<figcaption>` 的文字（见 [`Builder::attach_caption`]）；`None` 表示不在图注里。
+    caption: Option<String>,
     /// 还没有落到段落或标题上的锚点（见 [`Inline::ids`]）：写在段落之外，或者所在的段落没有
     /// 文字，记到下一个段落或标题上。
     ids: Vec<String>,
@@ -729,6 +733,8 @@ impl Builder<'_> {
                 &mut self.cursor,
                 self.end,
             );
+        } else if let Some(caption) = &mut self.caption {
+            caption.push_str(text);
         } else if let Some(html) = &mut self.html {
             html.push_str(text);
         } else {

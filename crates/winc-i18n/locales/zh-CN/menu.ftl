@@ -24,6 +24,7 @@ menu-tab-size = 制表符长度
 menu-table = 表格
 menu-image-size = 图片大小
 menu-image-center = 居中图片
+menu-image-caption = 添加图注
 menu-image-original-size = 原始大小
 menu-paste-plain = 粘贴为纯文本
 menu-open-image = 在新标签中打开图片

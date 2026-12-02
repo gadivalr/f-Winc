@@ -388,6 +388,20 @@ fn sup_sub_and_picture_come_from_html() {
 }
 
 #[test]
+fn figcaption_becomes_the_caption_of_the_image() {
+    let doc = parse(
+        "<figure align=\"center\">\n  <img src=\"chart.png\" alt=\"Gráfico\">\n  <figcaption>Un gráfico</figcaption>\n</figure>\n",
+    );
+    let image = &paragraph(&doc.blocks[0]).images[0];
+    assert_eq!(image.url, "chart.png");
+    assert_eq!(image.caption.as_deref(), Some("Un gráfico"));
+    // 图注单独成块时挂到前一张图片上。
+    let doc = parse("![图](a.png)\n\n<figcaption>说明</figcaption>\n");
+    let image = &paragraph(&doc.blocks[0]).images[0];
+    assert_eq!(image.caption.as_deref(), Some("说明"));
+}
+
+#[test]
 fn details_collapse_their_markdown() {
     let doc = parse(
         "<details open>\n<summary>点开看 <b>更多</b></summary>\n\n- 一\n- 二\n\n</details>\n\n<details><summary>x</summary>\n\n正文\n</details>\n\n尾\n",

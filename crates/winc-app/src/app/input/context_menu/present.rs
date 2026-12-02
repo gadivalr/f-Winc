@@ -616,6 +616,11 @@ impl App {
                     .markdown
                     .menu_image
                     .is_some_and(|image| self.can_center_image(image));
+                let captionable = self
+                    .preview
+                    .markdown
+                    .menu_image
+                    .is_some_and(|image| self.can_caption_image(image));
                 if picture || image {
                     menu.push(MenuEntry::Separator);
                 }
@@ -626,6 +631,9 @@ impl App {
                 if image {
                     if centerable {
                         menu.push(MenuEntry::Item(MenuCommand::CenterImage, true));
+                    }
+                    if captionable {
+                        menu.push(MenuEntry::Item(MenuCommand::CaptionImage, true));
                     }
                     use crate::app::preview::markdown::resize::PRESETS;
                     let sizes = PRESETS.map(|p| MenuEntry::Item(MenuCommand::ImageWidth(p), true));

@@ -134,6 +134,41 @@ fn lines(out: &Out) -> usize {
 }
 
 #[test]
+fn an_image_caption_is_drawn_under_the_image() {
+    let mut images = HashMap::new();
+    images.insert(
+        PathBuf::from("chart.png"),
+        ImageSlot::Ready {
+            width: 100,
+            height: 50,
+            density: 1,
+            picture: None,
+            pixels: Vec::new(),
+            drawing: Vec::new(),
+        },
+    );
+    let markdown = "<figure>\n  <img src=\"chart.png\" alt=\"图\">\n  <figcaption>说明</figcaption>\n</figure>\n";
+    let laid = lay_with(markdown, 400.0, &images);
+    let (out, height) = &laid[0];
+    let image = out.items.iter().find_map(|item| match item {
+        Item::Image { rect, .. } => Some(*rect),
+        _ => None,
+    });
+    let caption = out.items.iter().find_map(|item| match item {
+        Item::Text { baseline, text, .. } if text.as_ref() == "说明" => Some(*baseline),
+        _ => None,
+    });
+    let (image, caption) = (image.expect("应当画出图片"), caption.expect("应当画出图注"));
+    // 图注在图的下方，且块的高度留出了图注的位置。
+    assert!(
+        caption > image.y + image.h,
+        "{caption} <= {}",
+        image.y + image.h
+    );
+    assert!(*height > image.y + image.h);
+}
+
+#[test]
 fn paragraphs_wrap_to_the_width() {
     let text = "word ".repeat(60);
     let wide = lay(&text, 4000.0);

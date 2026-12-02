@@ -152,6 +152,7 @@ impl App {
                 }
                 MenuCommand::ImageWidth(percent) => self.resize_image_to(percent),
                 MenuCommand::CenterImage => self.center_image(),
+                MenuCommand::CaptionImage => self.caption_image(),
                 MenuCommand::PastePlain => self.paste_plain(),
                 MenuCommand::OpenImage => {
                     if let Some(path) = self.preview.markdown.menu_picture.take() {

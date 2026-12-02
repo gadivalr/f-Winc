@@ -657,6 +657,8 @@ pub enum MenuCommand {
     Table(&'static str),
     /// 把右键点击的独立图片居中。
     CenterImage,
+    /// 给右键点击的独立图片加图注。
+    CaptionImage,
     /// 把右键点击的图片的宽度改为正文宽度的百分比，0 表示去掉写明的大小。
     ImageWidth(u32),
     /// 可编辑的预览：粘贴为纯文本。
@@ -979,6 +981,7 @@ impl MenuCommand {
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
             MenuCommand::CenterImage => t!("menu-image-center"),
+            MenuCommand::CaptionImage => t!("menu-image-caption"),
             MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
             MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {

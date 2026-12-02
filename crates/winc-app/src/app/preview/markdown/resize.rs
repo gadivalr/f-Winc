@@ -148,16 +148,35 @@ impl App {
     /// 把右键点击的图片写成独立居中块，保留其前后的文字。
     pub(crate) fn center_image(&mut self) {
         if let Some(image) = self.preview.markdown.menu_image.take() {
-            self.rewrite_image(image, |text, _| resize::center(text));
+            self.rewrite_block(image, |text| {
+                resize::center(text).map(|(range, new)| (range, new, None))
+            });
+        }
+    }
+
+    /// 给右键点击的图片加图注，光标停在图注中。
+    pub(crate) fn caption_image(&mut self) {
+        if let Some(image) = self.preview.markdown.menu_image.take() {
+            self.rewrite_block(image, |text| {
+                resize::caption(text).map(|(range, new, cursor)| (range, new, Some(cursor)))
+            });
         }
     }
 
     /// 是否可以把右键点击的图片写成独立居中块。
     pub(crate) fn can_center_image(&self, image: ImageAt) -> bool {
-        let Some((_, _, _, text)) = self.image_text(image) else {
+        let Some((_, _, text)) = self.image_block(image) else {
             return false;
         };
         resize::center(&text).is_some()
+    }
+
+    /// 是否可以给右键点击的图片加图注。
+    pub(crate) fn can_caption_image(&self, image: ImageAt) -> bool {
+        let Some((_, _, text)) = self.image_block(image) else {
+            return false;
+        };
+        resize::caption(&text).is_some()
     }
 
     /// 把图片 `image` 的宽度改为 `width`（`None` 为去掉写明的大小），返回是否修改了原文。
@@ -176,7 +195,35 @@ impl App {
         let Some((start, _, standalone, text)) = self.image_text(image) else {
             return false;
         };
-        let Some((range, new)) = rewrite(&text, standalone) else {
+        self.rewrite_text(start, &text, move |text, _| {
+            rewrite(text, standalone).map(|(range, new)| (range, new, None))
+        })
+    }
+
+    /// 按 `rewrite` 改写图片所在块的原文，光标位置不变，并把整个改写作为一步撤销。
+    ///
+    /// `rewrite` 返回要改写的范围、新文字和光标在新文字中的字符位置。
+    fn rewrite_block(
+        &mut self,
+        image: ImageAt,
+        rewrite: impl FnOnce(&str) -> Option<(std::ops::Range<usize>, String, Option<usize>)>,
+    ) -> bool {
+        let Some((start, _, text)) = self.image_block(image) else {
+            return false;
+        };
+        self.rewrite_text(start, &text, move |text, _| rewrite(text))
+    }
+
+    /// 按 `rewrite` 改写从 `start` 起的文字。
+    ///
+    /// `rewrite` 返回要改写的范围、新文字和光标在新文字中的字符位置（`None` 时光标不变）。
+    fn rewrite_text(
+        &mut self,
+        start: usize,
+        text: &str,
+        rewrite: impl FnOnce(&str, bool) -> Option<(std::ops::Range<usize>, String, Option<usize>)>,
+    ) -> bool {
+        let Some((range, new, cursor)) = rewrite(text, true) else {
             return false;
         };
         let Some(doc) = self.editor.active_mut() else {
@@ -200,7 +247,13 @@ impl App {
         self.preview.markdown.slide = true;
         self.run(winc_editor::Command::Insert(new));
         if let Some(doc) = self.editor.active_mut() {
-            doc.selection = winc_core::Selection::new(keep(old.anchor), keep(old.head));
+            doc.selection = match cursor {
+                Some(offset) => {
+                    let at = a + offset;
+                    winc_core::Selection::new(at, at)
+                }
+                None => winc_core::Selection::new(keep(old.anchor), keep(old.head)),
+            };
         }
         // 改写不算作在预览中编辑：未在编辑时，光标所在的块不显示原文。
         if !editing
@@ -219,6 +272,31 @@ impl App {
         let start = start.min(end);
         let text = rope.byte_slice(start..end).to_string();
         Some((start, end, standalone, text))
+    }
+
+    /// 返回图片所在顶层块的原文位置和文字；排版落后时为 `None`。
+    ///
+    /// 与 [`App::image_text`] 不同，这里是整个块：从块的开始到末尾，居中、图注等包装都在其中。
+    fn image_block(&self, image: ImageAt) -> Option<(usize, usize, String)> {
+        let md = &self.preview.markdown;
+        let revision = self.editor.active()?.revision;
+        let laid = md
+            .layout
+            .as_ref()
+            .filter(|l| md.parsed.is_some() && l.source == md.parse_serial)?;
+        if md.checked != Some(revision) {
+            return None;
+        }
+        let item = laid.blocks.get(image.block)?.block.items.get(image.item)?;
+        let Item::Image { at: Some(_), .. } = item else {
+            return None;
+        };
+        let range = laid.ranges.get(image.block)?;
+        let rope = self.editor.active()?.text().rope()?;
+        let start = range.start.min(rope.len_bytes());
+        let end = range.end.min(rope.len_bytes()).max(start);
+        let text = rope.byte_slice(start..end).to_string();
+        Some((start, end, text))
     }
 
     /// 返回图片原文的位置和所在顶层块；排版落后于文字时为 `None`。
