@@ -13,9 +13,11 @@ use std::sync::Arc;
 use cpui_render::{FontKind, FontSet, FontSpec, GenericFamily};
 use fontdb::{Database, FaceInfo, Style};
 use subsetter::GlyphRemapper;
+use swash::shape::ShapeContext;
 use swash::FontRef;
 use ttf_parser::{Face, PlatformId};
 
+use crate::shape::Shaped;
 use crate::writer::Writer;
 
 /// Una fuente leída del disco: el archivo entero y los datos que el PDF necesita.
@@ -59,10 +61,15 @@ impl Loaded {
         self.advances.get(id as usize).copied().unwrap_or(0.0)
     }
 
+    /// El avance del glifo `id` con el tamaño `size`.
+    pub(crate) fn advance_of_glyph(&self, id: u16, size: f32) -> f32 {
+        self.advance(id) * size / f32::from(self.units_per_em.max(1))
+    }
+
     /// El avance del carácter `c` con el tamaño `size` (en píxeles lógicos).
     pub(crate) fn advance_of(&self, c: char, size: f32) -> f32 {
         let id = self.glyph(c).unwrap_or(0);
-        self.advance(id) * size / f32::from(self.units_per_em.max(1))
+        self.advance_of_glyph(id, size)
     }
 }
 
@@ -76,20 +83,23 @@ pub(crate) struct FaceUse {
     pub faux_italic: bool,
 }
 
-/// Lo que se usa de una fuente en el PDF: los glifos escritos y el carácter de cada uno.
+/// Lo que se usa de una fuente en el PDF: los glifos escritos y el texto de cada uno.
 #[derive(Default)]
 pub(crate) struct Used {
     /// Los glifos usados.
     pub glyphs: BTreeSet<u16>,
-    /// El carácter de cada glifo, para el mapa `ToUnicode`.
-    pub unicode: BTreeMap<u16, char>,
+    /// El texto de cada glifo, para el mapa `ToUnicode`.
+    ///
+    /// Una ligadura la dibuja un solo glifo pero cubre varios caracteres ("fi"), así que el
+    /// texto es una cadena y no un carácter.
+    pub unicode: BTreeMap<u16, String>,
 }
 
 impl Used {
-    /// Anota el uso del glifo `id` del carácter `c`.
-    pub(crate) fn add(&mut self, id: u16, c: char) {
+    /// Anota el uso del glifo `id`, que dibuja el texto `text`.
+    pub(crate) fn add(&mut self, id: u16, text: &str) {
         self.glyphs.insert(id);
-        self.unicode.entry(id).or_insert(c);
+        self.unicode.entry(id).or_insert_with(|| text.to_owned());
     }
 }
 
@@ -101,6 +111,8 @@ pub(crate) struct Resolver {
     loaded: HashMap<Key, Arc<Loaded>>,
     /// La fuente de respaldo de cada carácter.
     fallback: HashMap<char, Arc<Loaded>>,
+    /// El contexto que da forma al texto: guarda las tablas de las fuentes.
+    shaper: ShapeContext,
 }
 
 /// De dónde sale una fuente y con qué estilo se pide.
@@ -125,7 +137,19 @@ impl Resolver {
             db,
             loaded: HashMap::new(),
             fallback: HashMap::new(),
+            shaper: ShapeContext::new(),
         }
+    }
+
+    /// Da forma a `text` con la fuente `loaded` y devuelve los grupos de glifos.
+    ///
+    /// Los grupos son los que dibuja la fuente: una ligadura es un grupo con un solo glifo.
+    pub(crate) fn shape(&mut self, loaded: &Arc<Loaded>, text: &str) -> Vec<Shaped> {
+        let Some(font) = FontRef::from_index(loaded.bytes.as_slice(), loaded.index as usize)
+        else {
+            return Vec::new();
+        };
+        crate::shape::shape(&mut self.shaper, font, text)
     }
 
     /// Devuelve la fuente con la que se dibuja el texto de `kind`, con el peso `weight` y la
@@ -463,7 +487,7 @@ fn fallback_score(face: &FaceInfo) -> i32 {
 }
 
 /// Lee la fuente de los bytes `bytes` (la cara `index` del archivo).
-fn load_bytes(bytes: Vec<u8>, index: u32) -> Option<Loaded> {
+pub(crate) fn load_bytes(bytes: Vec<u8>, index: u32) -> Option<Loaded> {
     // El mapa de caracteres (el glifo de cada carácter) y el avance de cada glifo, en unidades
     // de la fuente.
     let (glyphs, advances) = {
@@ -729,12 +753,14 @@ fn to_unicode_cmap(used: &Used, gid: &dyn Fn(u16) -> u16) -> String {
     out.push_str("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
     let mut chunk = String::new();
     let mut count = 0;
-    for (&old, &c) in &used.unicode {
+    for (&old, text) in &used.unicode {
         let id = gid(old);
-        let mut utf16 = [0u16; 2];
-        for unit in c.encode_utf16(&mut utf16) {
-            let _ = write!(chunk, "<{id:04X}> <{unit:04X}>\n");
+        // El texto entero va en un solo destino: una ligadura cubre varios caracteres.
+        let mut units = String::new();
+        for unit in text.encode_utf16() {
+            let _ = write!(units, "{unit:04X}");
         }
+        let _ = write!(chunk, "<{id:04X}> <{units}>\n");
         count += 1;
         if count % 100 == 0 {
             let _ = write!(out, "{count} beginbfchar\n{chunk}endbfchar\n");

@@ -1,5 +1,7 @@
 //! Pruebas del exportador: el PDF que sale tiene que ser válido y con el texto dentro.
 
+use std::path::PathBuf;
+
 use cpui_render::{Color, FontSet, FontSpec};
 use winc_pdf::{export, Options, Page, Theme};
 
@@ -91,4 +93,24 @@ fn margenes_a_los_cuatro_lados() {
 fn imagen_inexistente() {
     let pdf = export("![no está](no-existe.png)\n", None, &options()).unwrap();
     assert!(pdf.starts_with(b"%PDF-1.7"));
+}
+
+/// La ligadura «fi» se dibuja con un solo glifo: el mapa `ToUnicode` le da los dos
+/// caracteres.
+#[test]
+fn la_ligadura_se_dibuja_con_un_solo_glifo() {
+    let path = PathBuf::from("/usr/local/share/fonts/p/PatrickHand_Regular.ttf");
+    if !path.is_file() {
+        // La fuente no está en esta máquina: no hay nada que probar.
+        return;
+    }
+    let mut options = options();
+    options.fonts.ui = vec![FontSpec::Path(path)];
+    let pdf = export("fi\n", None, &options).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    // El mismo glifo con los dos caracteres: «f» e «i».
+    assert!(
+        text.contains("<00660069>"),
+        "la ligadura «fi» debería tener los dos caracteres"
+    );
 }

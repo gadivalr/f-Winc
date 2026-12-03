@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -166,14 +167,14 @@ impl Resources {
             .map_or(old, |subset| subset.gid(old))
     }
 
-    /// Anota el uso del glifo `glyph` del carácter `c` en la fuente `loaded`.
-    fn use_glyph(&mut self, loaded: &Arc<Loaded>, glyph: u16, c: char) {
+    /// Anota el uso del glifo `glyph`, que dibuja el texto `text`, en la fuente `loaded`.
+    fn use_glyph(&mut self, loaded: &Arc<Loaded>, glyph: u16, text: &str) {
         if let Some(entry) = self
             .fonts
             .iter_mut()
             .find(|entry| Arc::ptr_eq(&entry.loaded, loaded))
         {
-            entry.used.add(glyph, c);
+            entry.used.add(glyph, text);
         }
     }
 
@@ -291,15 +292,15 @@ fn text(
     let Some(face) = resolver.face(&options.fonts, font.kind, font.weight.0, font.italic) else {
         return;
     };
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
+    let text: &str = text;
+    if text.is_empty() {
         return;
     }
     // El ancho de cada carácter, según la maquetación.
     let advances = span
         .as_ref()
         .map(|span| &*span.advances)
-        .filter(|advances| advances.len() == chars.len());
+        .filter(|advances| advances.len() == text.chars().count());
     out.push_str("q\n");
     if let Some(state) = resources.state(color.a) {
         let _ = write!(out, "/{state} gs\n");
@@ -325,75 +326,281 @@ fn text(
         geometry.x(*x),
         geometry.y(*baseline)
     );
-    show(&runs(&face, resolver, &chars), advances, size, geometry, resources, out);
+    let pieces = pieces(&face, resolver, text, advances, size, geometry);
+    show(&pieces, text, size, resources, out);
     out.push_str("ET\nQ\n");
 }
 
-/// Los trozos de texto y la fuente con la que se dibuja cada uno.
-struct Run {
-    /// La fuente del trozo.
+/// Un glifo que se dibuja: la fuente, su número y el texto que dibuja.
+struct Piece {
+    /// La fuente con la que se dibuja.
     loaded: Arc<Loaded>,
-    /// Los caracteres del trozo y su glifo.
-    chars: Vec<(usize, char, u16)>,
+    /// El número del glifo en la fuente.
+    glyph: u16,
+    /// El texto que dibuja el glifo, como rango de bytes en el texto del elemento.
+    text: Range<usize>,
+    /// El ancho que la maqueta pidió para el glifo, en puntos; `None` si no se sabe.
+    wanted: Option<f32>,
 }
 
-/// Reparte los caracteres de `chars` entre las fuentes que los tienen.
-fn runs(face: &FaceUse, resolver: &mut Resolver, chars: &[char]) -> Vec<Run> {
-    let mut runs: Vec<Run> = Vec::new();
-    for (at, &c) in chars.iter().enumerate() {
-        let (loaded, glyph) = match face.loaded.glyph(c) {
-            Some(glyph) => (face.loaded.clone(), glyph),
-            None => match resolver.fallback(c) {
-                Some(fallback) => match fallback.glyph(c) {
-                    Some(glyph) => (fallback, glyph),
-                    None => (face.loaded.clone(), 0),
-                },
-                None => (face.loaded.clone(), 0),
-            },
-        };
-        match runs.last_mut() {
-            Some(run) if Arc::ptr_eq(&run.loaded, &loaded) => run.chars.push((at, c, glyph)),
-            _ => runs.push(Run {
-                loaded,
-                chars: vec![(at, c, glyph)],
-            }),
-        }
-    }
-    runs
-}
-
-/// Escribe los trozos de texto, corrigiendo los anchos para que caigan donde caían en la pantalla.
-fn show(
-    runs: &[Run],
+/// Los glifos de un texto, con la fuente de cada uno y el ancho que quiere la maqueta.
+///
+/// La maqueta agrupa las letras que la fuente une (las ligaduras) y da el ancho del grupo al
+/// primer carácter. Aquí se dibuja el glifo que la fuente da para cada grupo: si el grupo es
+/// una ligadura, un solo glifo; si no, cada carácter por su cuenta, con el ancho del grupo
+/// repartido entre ellos para que no se encimen.
+fn pieces(
+    face: &FaceUse,
+    resolver: &mut Resolver,
+    text: &str,
     advances: Option<&[f32]>,
     size: f32,
     geometry: &Geometry,
+) -> Vec<Piece> {
+    let chars: Vec<char> = text.chars().collect();
+    // El byte en que empieza cada carácter.
+    let offsets: Vec<usize> = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    // La fuente de cada carácter: la del texto o, si no lo tiene, la de respaldo.
+    let mut fonts: Vec<Arc<Loaded>> = Vec::with_capacity(chars.len());
+    for &c in &chars {
+        let loaded = match face.loaded.glyph(c) {
+            Some(_) => face.loaded.clone(),
+            None => match resolver.fallback(c) {
+                Some(fallback) if fallback.glyph(c).is_some() => fallback,
+                _ => face.loaded.clone(),
+            },
+        };
+        fonts.push(loaded);
+    }
+    let ligatures = ligatures(resolver, &fonts, text, &offsets);
+    let clusters = match advances {
+        Some(advances) => clusters(Some(advances), chars.len()),
+        // Sin los anchos de la maqueta (los pies de las imágenes, las marcas de las listas),
+        // los grupos son los de la fuente: las ligaduras y los caracteres sueltos.
+        None => clusters_of(&ligatures, chars.len()),
+    };
+    let mut out = Vec::new();
+    for cluster in &clusters {
+        // Los trozos del grupo: los que la fuente dibuja con un solo glifo (las ligaduras) y
+        // los que van carácter por carácter.
+        let mut parts: Vec<(usize, usize, Option<u16>)> = Vec::new();
+        let mut at = cluster.start;
+        while at < cluster.end {
+            match ligatures.get(&at) {
+                // La ligadura cabe en el grupo: se dibuja con su glifo.
+                Some(&(end, glyph)) if end <= cluster.end => {
+                    parts.push((at, end, Some(glyph)));
+                    at = end;
+                }
+                // Si no, cada carácter va por su cuenta.
+                _ => {
+                    parts.push((at, at + 1, None));
+                    at += 1;
+                }
+            }
+        }
+        // El ancho natural de cada trozo, para repartir el del grupo.
+        let natural: Vec<f32> = parts
+            .iter()
+            .map(|&(start, _, glyph)| match glyph {
+                Some(glyph) => fonts[start].advance_of_glyph(glyph, size),
+                None => fonts[start].advance_of(chars[start], size),
+            })
+            .collect();
+        let total: f32 = natural.iter().sum();
+        for (k, &(start, end, glyph)) in parts.iter().enumerate() {
+            // El ancho del grupo se reparte entre los trozos para que ninguno se encima con
+            // el siguiente.
+            let wanted = cluster.width.map(|width| {
+                let width = width * geometry.scale;
+                if parts.len() == 1 {
+                    width
+                } else if total > 0.0 {
+                    width * natural[k] / total
+                } else if k == 0 {
+                    // Ningún trozo tiene ancho: el del grupo va al primero.
+                    width
+                } else {
+                    0.0
+                }
+            });
+            let glyph = glyph.unwrap_or_else(|| fonts[start].glyph(chars[start]).unwrap_or(0));
+            out.push(Piece {
+                loaded: fonts[start].clone(),
+                glyph,
+                text: offsets[start]..offsets[end],
+                wanted,
+            });
+        }
+    }
+    out
+}
+
+/// Un grupo de caracteres de la maqueta.
+struct Cluster {
+    /// El primer carácter del grupo.
+    start: usize,
+    /// El carácter siguiente al grupo.
+    end: usize,
+    /// El ancho del grupo en píxeles lógicos; `None` si no se sabe.
+    width: Option<f32>,
+}
+
+/// Los grupos de la maqueta.
+///
+/// La maqueta agrupa las letras que la fuente une (las ligaduras) y da el ancho del grupo al
+/// primer carácter; los demás valen cero.
+fn clusters(advances: Option<&[f32]>, count: usize) -> Vec<Cluster> {
+    let Some(advances) = advances else {
+        return (0..count)
+            .map(|at| Cluster {
+                start: at,
+                end: at + 1,
+                width: None,
+            })
+            .collect();
+    };
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    for at in 1..count {
+        if advances[at] > 0.0 {
+            out.push(Cluster {
+                start,
+                end: at,
+                width: Some(advances[start]),
+            });
+            start = at;
+        }
+    }
+    out.push(Cluster {
+        start,
+        end: count,
+        width: Some(advances[start]),
+    });
+    out
+}
+
+/// Los grupos de la fuente: las ligaduras y los caracteres sueltos.
+fn clusters_of(ligatures: &HashMap<usize, (usize, u16)>, count: usize) -> Vec<Cluster> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < count {
+        let end = ligatures.get(&at).map_or(at + 1, |&(end, _)| end);
+        out.push(Cluster {
+            start: at,
+            end,
+            width: None,
+        });
+        at = end;
+    }
+    out
+}
+
+/// Un tramo de texto que se dibuja con la misma fuente.
+struct Run {
+    /// La fuente del tramo.
+    loaded: Arc<Loaded>,
+    /// El primer byte del tramo en el texto.
+    at: usize,
+    /// El byte siguiente al tramo.
+    end: usize,
+}
+
+/// Los tramos de texto que se dibujan con la misma fuente.
+fn runs(fonts: &[Arc<Loaded>], offsets: &[usize]) -> Vec<Run> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < fonts.len() {
+        let mut end = start + 1;
+        while end < fonts.len() && Arc::ptr_eq(&fonts[start], &fonts[end]) {
+            end += 1;
+        }
+        out.push(Run {
+            loaded: fonts[start].clone(),
+            at: offsets[start],
+            end: offsets[end],
+        });
+        start = end;
+    }
+    out
+}
+
+/// Las ligaduras de un texto: los grupos de caracteres que la fuente dibuja con un solo glifo.
+///
+/// Devuelve el glifo de cada grupo y el carácter en que acaba, por el primer carácter del
+/// grupo. Los grupos de un solo carácter no se guardan: se dibujan con el glifo del mapa de
+/// caracteres de la fuente, como antes.
+fn ligatures(
+    resolver: &mut Resolver,
+    fonts: &[Arc<Loaded>],
+    text: &str,
+    offsets: &[usize],
+) -> HashMap<usize, (usize, u16)> {
+    let mut out = HashMap::new();
+    for run in runs(fonts, offsets) {
+        let shaped = resolver.shape(&run.loaded, &text[run.at..run.end]);
+        for group in shaped {
+            // El grupo tiene que ser un solo glifo; si no, se dibuja carácter por carácter.
+            let Some(glyph) = group.single() else {
+                continue;
+            };
+            let start = offsets.partition_point(|&at| at < run.at + group.start);
+            let end = offsets.partition_point(|&at| at < run.at + group.end);
+            if end > start + 1 {
+                out.insert(start, (end, glyph));
+            }
+        }
+    }
+    out
+}
+
+/// Escribe los glifos, corrigiendo los anchos para que caigan donde caían en la pantalla.
+fn show(
+    pieces: &[Piece],
+    text: &str,
+    size: f32,
     resources: &mut Resources,
     out: &mut String,
 ) {
-    for run in runs {
-        let name = resources.font(&run.loaded);
+    let mut start = 0;
+    while start < pieces.len() {
+        // Los glifos seguidos de la misma fuente van en el mismo texto del PDF.
+        let mut end = start + 1;
+        while end < pieces.len() && Arc::ptr_eq(&pieces[start].loaded, &pieces[end].loaded) {
+            end += 1;
+        }
+        let group = &pieces[start..end];
+        let name = resources.font(&group[0].loaded);
         let _ = write!(out, "/{name} {size} Tf\n");
         let mut parts: Vec<String> = Vec::new();
         let mut hex = String::new();
-        for &(at, c, glyph) in &run.chars {
-            resources.use_glyph(&run.loaded, glyph, c);
+        for piece in group {
+            resources.use_glyph(&piece.loaded, piece.glyph, &text[piece.text.clone()]);
             // El glifo del PDF: el del subconjunto de la fuente.
-            let _ = write!(hex, "{:04X}", resources.gid(&run.loaded, glyph));
+            let _ = write!(hex, "{:04X}", resources.gid(&piece.loaded, piece.glyph));
             // La corrección: el ancho que la fuente da menos el que la maquetación pidió.
-            let natural = run.loaded.advance_of(c, size);
-            let wanted = advances.map_or(natural, |advances| advances[at] * geometry.scale);
-            let correction = (natural - wanted) * 1000.0 / size;
-            if correction.abs() > 0.05 {
-                parts.push(format!("<{hex}>"));
-                hex.clear();
-                parts.push(format!("{correction:.2}"));
+            let natural = piece.loaded.advance_of_glyph(piece.glyph, size);
+            if let Some(wanted) = piece.wanted {
+                let correction = (natural - wanted) * 1000.0 / size;
+                if correction.abs() > 0.05 {
+                    parts.push(format!("<{hex}>"));
+                    hex.clear();
+                    parts.push(format!("{correction:.2}"));
+                }
             }
         }
         if !hex.is_empty() {
             parts.push(format!("<{hex}>"));
         }
         let _ = write!(out, "[{}] TJ\n", parts.join(" "));
+        start = end;
     }
 }
 
@@ -745,5 +952,77 @@ mod tests {
         assert!((narrow - (width - 144.0) / SCALE).abs() < 0.01);
         assert!((wide - (width - 36.0) / SCALE).abs() < 0.01);
         assert!(wide > narrow, "con menos márgenes la columna debería ser más ancha");
+    }
+
+    /// La fuente de la prueba: Patrick Hand, que une la «f» con la «i».
+    fn patrick_hand() -> Option<Arc<Loaded>> {
+        let path = Path::new("/usr/local/share/fonts/p/PatrickHand_Regular.ttf");
+        let bytes = std::fs::read(path).ok()?;
+        Some(Arc::new(crate::font::load_bytes(bytes, 0)?))
+    }
+
+    /// La geometría de la prueba: una página A4 con los márgenes de siempre.
+    fn geometry() -> Geometry {
+        Geometry::new(&Options {
+            body_size: 12.0,
+            fonts: Default::default(),
+            prose: cpui_render::FontKind::Ui,
+            math: cpui_render::FontKind::Math,
+            theme: crate::options::Theme {
+                text: cpui_render::Color::hex(0x202020),
+                muted: cpui_render::Color::hex(0x808080),
+                accent: cpui_render::Color::hex(0x3574f0),
+                on_accent: cpui_render::Color::hex(0xffffff),
+                background: cpui_render::Color::hex(0xffffff),
+                surface: cpui_render::Color::hex(0xffffff),
+                dark: false,
+            },
+            page: Sheet::default(),
+            syntax: Box::new(|_| cpui_render::Color::hex(0x202020)),
+        })
+    }
+
+    /// La ligadura «fi» se dibuja con un solo glifo, no con dos letras.
+    #[test]
+    fn la_ligadura_se_dibuja_con_un_solo_glifo() {
+        let Some(loaded) = patrick_hand() else {
+            // La fuente no está en esta máquina: no hay nada que probar.
+            return;
+        };
+        let face = FaceUse {
+            loaded: loaded.clone(),
+            bold: 0.0,
+            faux_italic: false,
+        };
+        let mut resolver = Resolver::new();
+        let geometry = geometry();
+        // La maqueta agrupa la «f» con la «i»: el ancho del grupo va en la «f».
+        let pieces = pieces(&face, &mut resolver, "fi", Some(&[7.0, 0.0]), 12.0, &geometry);
+        assert_eq!(pieces.len(), 1, "la ligadura debería ser un solo glifo");
+        assert_eq!(&"fi"[pieces[0].text.clone()], "fi");
+        assert_ne!(
+            Some(pieces[0].glyph),
+            loaded.glyph('f'),
+            "el glifo de la ligadura debería ser distinto de la letra"
+        );
+    }
+
+    /// Si la maqueta no agrupa las letras, cada una va por su cuenta.
+    #[test]
+    fn sin_agrupar_las_letras_cada_una_va_por_su_cuenta() {
+        let Some(loaded) = patrick_hand() else {
+            return;
+        };
+        let face = FaceUse {
+            loaded: loaded.clone(),
+            bold: 0.0,
+            faux_italic: false,
+        };
+        let mut resolver = Resolver::new();
+        let geometry = geometry();
+        let pieces = pieces(&face, &mut resolver, "fi", Some(&[3.0, 3.0]), 12.0, &geometry);
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(&"fi"[pieces[0].text.clone()], "f");
+        assert_eq!(&"fi"[pieces[1].text.clone()], "i");
     }
 }
