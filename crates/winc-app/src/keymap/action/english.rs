@@ -37,6 +37,7 @@ impl Action {
             OpenRecentFile => "Open Recent File",
             Save => "Save",
             SaveAs => "Save As",
+            ExportPdf => "Export as PDF",
             CloseTab => "Close Editor",
             CloseOtherTabs => "Close Other Editors",
             CloseAllTabs => "Close All Editors",

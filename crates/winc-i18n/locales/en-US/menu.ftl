@@ -25,6 +25,7 @@ menu-table = Table
 menu-image-size = Image Size
 menu-image-center = Center image
 menu-image-caption = Add caption
+menu-export-pdf = Export as PDF…
 menu-image-original-size = Original Size
 menu-paste-plain = Paste as Plain Text
 menu-open-image = Open Image in New Tab

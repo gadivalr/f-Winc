@@ -26,6 +26,7 @@ winc-version = { path = "crates/winc-version" }
 winc-backend = { path = "crates/winc-backend" }
 winc-app = { path = "crates/winc-app" }
 winc-typeset = { path = "crates/winc-typeset" }
+winc-pdf = { path = "crates/winc-pdf" }
 winc-vim = { path = "crates/winc-vim" }
 winc-watch = { path = "crates/winc-watch" }
 

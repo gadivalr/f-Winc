@@ -126,6 +126,24 @@ preview-pdf-too-large = 文件过大
 preview-pdf-not-regular-file = 不是普通文件
 preview-pdf-render-failed = 无法渲染此页
 preview-pdf-render-failed-code = 无法渲染此页（错误代码 { $code }）
+
+## 导出 PDF
+
+pdf-export-done = 已导出到「{ $path }」
+pdf-export-failed = 无法导出 PDF：{ $error }
+pdf-export-too-large = 文件过大，无法导出
+pdf-export-title = 导出为 PDF
+pdf-export-page-size = 纸张
+pdf-export-font = 字体
+pdf-export-font-size = 字号
+pdf-export-content-width = 正文宽度
+pdf-export-content-width-desc = 导出的 PDF 中正文一栏的宽度
+pdf-export-margin-top = 上边距
+pdf-export-margin-bottom = 下边距
+pdf-export-margin-left = 左边距
+pdf-export-margin-right = 右边距
+pdf-export-font-placeholder = 与 Markdown 预览相同
+pdf-export-button = 导出…
 latex-compiling = 正在编译…
 latex-progress-download = 正在编译 · 下载宏包 { $name }
 latex-progress-pass = 正在编译 · 第 { $pass } 遍

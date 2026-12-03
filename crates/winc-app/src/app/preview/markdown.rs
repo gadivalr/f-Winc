@@ -1009,6 +1009,13 @@ impl App {
                 .is_some_and(|d| d.edits_text() && d.readonly_reason().is_none())
     }
 
+    /// 当前标签能否导出为 PDF：只有 Markdown 文档可以；大文件的原文不在内存中，不能排版。
+    pub(in crate::app) fn markdown_exportable(&self) -> bool {
+        self.editor.active().is_some_and(|doc| {
+            doc.preview_kind() == Some(winc_editor::PreviewKind::Markdown)
+        })
+    }
+
     /// 重排后开始过渡动画（见 [`BlockMotion`]）。
     ///
     /// 各块从偏移 `from` 处滑动到新位置，`fading` 中的项淡入。

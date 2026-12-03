@@ -960,6 +960,7 @@ impl App {
                 crate::layout::DialogPart::Branch
                     | crate::layout::DialogPart::Second
                     | crate::layout::DialogPart::Third
+                    | crate::layout::DialogPart::PdfField(_)
             )
         });
         // 交互式变基的信息框是多行的：回车换行，⌘回车开始变基。
@@ -973,6 +974,13 @@ impl App {
             return true;
         }
         match key {
+            Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight)
+                if self.overlays.form_dialog.as_ref().is_some_and(|d| {
+                    matches!(d.focus, crate::layout::DialogPart::PdfField(0))
+                }) =>
+            {
+                self.cycle_pdf_page_size(key == &Key::Named(NamedKey::ArrowRight));
+            }
             Key::Named(NamedKey::Escape) => self.close_form_dialog(),
             Key::Named(NamedKey::Tab) => self.form_focus_move(self.pointer.modifiers.shift_key()),
             _ if cmd && base == "w" => self.close_form_dialog(),

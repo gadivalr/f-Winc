@@ -126,6 +126,24 @@ preview-pdf-too-large = The file is too large
 preview-pdf-not-regular-file = Not a regular file
 preview-pdf-render-failed = The page couldn’t be rendered
 preview-pdf-render-failed-code = The page couldn’t be rendered (error { $code })
+
+## Export as PDF
+
+pdf-export-done = Exported to “{ $path }”
+pdf-export-failed = Couldn’t export the PDF: { $error }
+pdf-export-too-large = The file is too large to export
+pdf-export-title = Export as PDF
+pdf-export-page-size = Paper
+pdf-export-font = Font
+pdf-export-font-size = Font size
+pdf-export-content-width = Content width
+pdf-export-content-width-desc = Width of the text column in the exported PDF
+pdf-export-margin-top = Top margin
+pdf-export-margin-bottom = Bottom margin
+pdf-export-margin-left = Left margin
+pdf-export-margin-right = Right margin
+pdf-export-font-placeholder = Same as Markdown preview
+pdf-export-button = Export…
 latex-compiling = Compiling…
 latex-progress-download = Compiling · downloading { $name }
 latex-progress-pass = Compiling · pass { $pass }

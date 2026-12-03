@@ -659,6 +659,8 @@ pub enum MenuCommand {
     CenterImage,
     /// 给右键点击的独立图片加图注。
     CaptionImage,
+    /// 把当前文档导出为 PDF。
+    ExportPdf,
     /// 把右键点击的图片的宽度改为正文宽度的百分比，0 表示去掉写明的大小。
     ImageWidth(u32),
     /// 可编辑的预览：粘贴为纯文本。
@@ -982,6 +984,7 @@ impl MenuCommand {
             MenuCommand::CopyImage => t!("menu-copy-image"),
             MenuCommand::CenterImage => t!("menu-image-center"),
             MenuCommand::CaptionImage => t!("menu-image-caption"),
+            MenuCommand::ExportPdf => t!("menu-export-pdf"),
             MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
             MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {
@@ -1132,6 +1135,7 @@ impl MenuCommand {
             MenuCommand::CompareWithSaved => Action::CompareWithSaved,
             MenuCommand::CompareWithBranch => Action::GitCompareWithBranch,
             MenuCommand::NewFile => Action::NewFile,
+            MenuCommand::ExportPdf => Action::ExportPdf,
             MenuCommand::IndentUsingSpaces => Action::IndentUsingSpaces,
             MenuCommand::IndentUsingTabs => Action::IndentUsingTabs,
             MenuCommand::ConvertToSpaces => Action::ConvertIndentationToSpaces,

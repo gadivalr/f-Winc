@@ -640,6 +640,10 @@ pub fn editor_menu(
         menu.push(Item(PastePlain, editable));
     }
     menu.push(Item(CopyReference, true));
+    // Markdown 文档可以导出为 PDF。
+    if markdown {
+        menu.push(Item(ExportPdf, true));
+    }
     menu
 }
 

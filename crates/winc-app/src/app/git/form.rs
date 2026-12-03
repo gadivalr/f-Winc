@@ -16,6 +16,7 @@ use super::branch::local_name;
 use super::commit::{PUSH_PREVIEW, PushIntent};
 use super::log::short;
 use super::question::QuestionView;
+use crate::app::DocumentId;
 use super::rebase::RebaseForm;
 use super::worktree::NameTarget;
 use crate::app::animation::{CONFIRM_MOTION, Clock};
@@ -23,6 +24,18 @@ use crate::app::editor::find::ref_name_field;
 use crate::app::{App, Focus, Hover, TextField, UserEvent};
 use crate::askpass::Prompt;
 use crate::layout::{DialogLayout, DialogPart};
+
+/// 导出 PDF 对话框的输入框个数：纸张、字体、字号、栏宽、上、下、左、右留白。
+const PDF_FIELD_COUNT: usize = 8;
+
+/// 把数字写成输入框里的文字：整数不写小数点。
+fn format_number(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value.round() as i32)
+    } else {
+        format!("{value:.2}")
+    }
+}
 
 /// 表单对话框是哪一种。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +70,8 @@ pub(crate) enum FormKind {
     Connect,
     /// 推送或拉取：远程、分支、会送出或带来的提交；推送可一并推送标签，拉取可选变基。
     Transfer(Box<TransferForm>),
+    /// 导出 Markdown 文档为 PDF：调整纸张、留白、字体和栏宽后保存。
+    PdfExport(DocumentId),
 }
 
 /// 推送或拉取对话框的方向。
@@ -118,6 +133,7 @@ impl FormKind {
             | FormKind::Branch { .. }
             | FormKind::Clone(_)
             | FormKind::Transfer(_)
+            | FormKind::PdfExport(_)
             | FormKind::Rebase(_) => None,
         }
     }
@@ -162,6 +178,8 @@ pub(crate) struct FormDialog {
     pub confirm_width: Option<f32>,
     /// 主按钮换了字后宽度的过渡：（起始宽度、目标宽度、时钟）。
     pub confirm_motion: Option<(f32, f32, Clock)>,
+    /// 导出 PDF 对话框的输入框，按从上到下的顺序：纸张、字体、字号、栏宽和四边留白。
+    pub pdf_fields: Vec<TextField>,
     /// 打开对话框前的焦点，关闭以后还回去。
     back: Focus,
 }
@@ -315,6 +333,64 @@ impl App {
         }
     }
 
+    /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、字体、字号、栏宽和四边留白。
+    pub(in crate::app) fn open_pdf_export_dialog(&mut self, doc: DocumentId) {
+        let config = &self.config;
+        let values = [
+            config.pdf_page_size.unwrap_or_default().value().to_owned(),
+            config
+                .pdf_font
+                .clone()
+                .or_else(|| config.markdown_font.clone())
+                .unwrap_or_default(),
+            format_number(
+                config
+                    .pdf_font_size
+                    .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self)),
+            ),
+            format_number(
+                config
+                    .pdf_content_width
+                    .unwrap_or(crate::app::preview::markdown::laid::MAX_WIDTH),
+            ),
+            format_number(config.pdf_margin_top.unwrap_or(48.0)),
+            format_number(config.pdf_margin_bottom.unwrap_or(48.0)),
+            format_number(config.pdf_margin_left.unwrap_or(48.0)),
+            format_number(config.pdf_margin_right.unwrap_or(48.0)),
+        ];
+        self.show_form_dialog(
+            FormKind::PdfExport(doc),
+            TextField::default(),
+            DialogPart::PdfField(0),
+        );
+        if let Some(dialog) = &mut self.overlays.form_dialog {
+            dialog.pdf_fields = values.into_iter().map(|text| {
+                let mut field = TextField::default();
+                field.set_text(&text);
+                field
+            }).collect();
+        }
+    }
+
+    /// 在导出对话框的「纸张」一栏按左右方向键切换大小。
+    pub(in crate::app) fn cycle_pdf_page_size(&mut self, forward: bool) {
+        let Some(dialog) = &mut self.overlays.form_dialog else {
+            return;
+        };
+        let Some(field) = dialog.pdf_fields.first_mut() else {
+            return;
+        };
+        let current = winc_config::PdfPageSize::from_value(field.text().trim())
+            .unwrap_or_default();
+        let at = winc_config::PdfPageSize::ALL
+            .iter()
+            .position(|&size| size == current)
+            .unwrap_or(0);
+        let len = winc_config::PdfPageSize::ALL.len();
+        let next = if forward { (at + 1) % len } else { (at + len - 1) % len };
+        field.set_text(winc_config::PdfPageSize::ALL[next].value());
+    }
+
     /// 关闭其他浮层，显示表单对话框：`name` 是它的输入框，`focus` 是一开始的键盘焦点。
     pub(in crate::app) fn show_form_dialog(
         &mut self,
@@ -351,6 +427,7 @@ impl App {
             error: None,
             confirm_width: None,
             confirm_motion: None,
+            pdf_fields: Vec::new(),
             back,
         });
         self.focus = Focus::Dialog;
@@ -428,6 +505,7 @@ impl App {
             Some(FormKind::Branch { .. }) => {
                 DialogLayout::compute(window, false, &[DialogPart::Checkout])
             }
+            Some(FormKind::PdfExport(_)) => DialogLayout::pdf_export(window, PDF_FIELD_COUNT),
             // 勾选项借用已有的部件：推送时 `Copy` 是「推送标签」，`NewWindow` 是「不再询问」；
             // 拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，没有「不再询问」。
             Some(FormKind::Transfer(form)) => {
@@ -516,6 +594,15 @@ impl App {
                     dir: None,
                 }
             }
+            FormKind::PdfExport(_) => FormPlan {
+                problem: None,
+                problem_in: None,
+                confirm: t!("pdf-export-button"),
+                enabled: true,
+                base: String::new(),
+                base_enabled: false,
+                dir: None,
+            },
             FormKind::Question(prompt, _) => FormPlan {
                 problem: None,
                 problem_in: None,
@@ -685,6 +772,17 @@ impl App {
         if dialog.running.is_some() || !self.form_plan(dialog).enabled {
             return;
         }
+        if let FormKind::PdfExport(doc) = dialog.kind {
+            let values: Vec<String> = dialog
+                .pdf_fields
+                .iter()
+                .map(|field| field.text().to_owned())
+                .collect();
+            self.close_form_dialog();
+            self.apply_pdf_options(&values);
+            self.export_pdf(doc);
+            return;
+        }
         if matches!(dialog.kind, FormKind::Question(..)) {
             self.answer_git_question();
             return;
@@ -754,6 +852,7 @@ impl App {
             | FormKind::CompareRevision { .. }
             | FormKind::RenameGroup
             | FormKind::LogPath
+            | FormKind::PdfExport(_)
             | FormKind::AddRepository => {}
             FormKind::Clone(_) => self.submit_clone(),
             FormKind::Transfer(form) => {
@@ -815,6 +914,16 @@ impl App {
             return Vec::new();
         };
         let plan = self.form_plan(dialog);
+        if matches!(dialog.kind, FormKind::PdfExport(_)) {
+            let mut order: Vec<DialogPart> = (0..dialog.pdf_fields.len())
+                .map(DialogPart::PdfField)
+                .collect();
+            order.push(DialogPart::Cancel);
+            if plan.enabled {
+                order.push(DialogPart::Confirm);
+            }
+            return order;
+        }
         if let FormKind::Rebase(form) = &dialog.kind {
             let mut order = Vec::new();
             if !form.reword {
@@ -976,7 +1085,10 @@ impl App {
             return;
         }
         match self.dialog_part_at(x, y) {
-            Some(part @ (DialogPart::Branch | DialogPart::Second | DialogPart::Third)) => {
+            Some(part @ (DialogPart::Branch
+            | DialogPart::Second
+            | DialogPart::Third
+            | DialogPart::PdfField(_))) => {
                 self.focus = Focus::Dialog;
                 if let Some(dialog) = &mut self.overlays.form_dialog {
                     dialog.focus = part;
@@ -1000,7 +1112,10 @@ impl App {
         match part {
             DialogPart::Close | DialogPart::Cancel => self.close_form_dialog(),
             DialogPart::Confirm => self.submit_form_dialog(),
-            DialogPart::Branch | DialogPart::Second | DialogPart::Third => {
+            DialogPart::Branch
+            | DialogPart::Second
+            | DialogPart::Third
+            | DialogPart::PdfField(_) => {
                 self.submit_form_dialog();
             }
             DialogPart::Base => {

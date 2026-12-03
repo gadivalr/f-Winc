@@ -15,6 +15,8 @@ pub enum Pick {
     WslFolder(#[cfg_attr(not(windows), allow(dead_code))] String),
     /// 把文档另存为，参数为要保存的文档。
     SaveAs(DocumentId),
+    /// 把文档导出为 PDF，参数为要导出的文档。
+    ExportPdf(DocumentId),
     /// 新建工作树对话框「位置」右端的目录按钮：选工作树放在哪个目录下面。
     WorktreeFolder,
     /// 选择要加为附加目录的目录。

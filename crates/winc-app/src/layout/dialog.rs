@@ -66,6 +66,8 @@ pub enum DialogPart {
     NewWindow,
     /// 新建分支的「创建后签出」。
     Checkout,
+    /// 导出 PDF 对话框中的第 `i` 个输入框（从上到下）。
+    PdfField(usize),
 }
 
 /// 新建工作树对话框的整套几何；绘制、悬停和点击都从这里取位置。
@@ -103,6 +105,8 @@ pub struct DialogLayout {
     pub cancel: Rect,
     /// 主按钮。
     pub confirm: Rect,
+    /// 导出 PDF 对话框的各个输入框，按从上到下的顺序；其他对话框为空。
+    pub pdf_fields: Vec<Rect>,
 }
 
 impl DialogLayout {
@@ -225,6 +229,7 @@ impl DialogLayout {
             options: options.into_iter().map(|(p, r)| (p, at(r))).collect(),
             cancel: at(cancel),
             confirm: at(confirm),
+            pdf_fields: Vec::new(),
         }
     }
 
@@ -307,6 +312,62 @@ impl DialogLayout {
             options: (option.into_iter())
                 .map(|row| (DialogPart::Checkout, at(row)))
                 .collect(),
+            cancel: at(cancel),
+            confirm: at(confirm),
+            ..DialogLayout::default()
+        }
+    }
+
+    /// 计算导出 PDF 对话框的几何：`inputs` 是输入框的个数（从上到下）。
+    ///
+    /// 版式与询问对话框相同：左边一窄列右对齐的名称，右边输入框，卡片底部「取消」「导出」。
+    pub fn pdf_export(window: Rect, inputs: usize) -> Self {
+        let w = QUESTION_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
+        let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
+        let x = SETTINGS_PAD;
+        let cx = x + QUESTION_LABEL_W + DIALOG_LABEL_GAP;
+        let cw = (inner - QUESTION_LABEL_W - DIALOG_LABEL_GAP).max(0.0);
+        let header = Rect::new(0.0, 0.0, w, SETTINGS_HEADER);
+        let close = Rect::new(
+            w - 12.0 - BUTTON,
+            (SETTINGS_HEADER - BUTTON) / 2.0,
+            BUTTON,
+            BUTTON,
+        );
+        let mut y = header.bottom() + 4.0;
+        let mut labels = Vec::new();
+        let mut fields = Vec::new();
+        for _ in 0..inputs {
+            labels.push(Rect::new(x, y, QUESTION_LABEL_W, DIALOG_FIELD_H));
+            fields.push(Rect::new(cx, y, cw, DIALOG_FIELD_H));
+            y += DIALOG_FIELD_H + DIALOG_GAP;
+        }
+        y += 6.0;
+        let confirm = Rect::new(
+            x + inner - DIALOG_BUTTON_W,
+            y,
+            DIALOG_BUTTON_W,
+            SETTINGS_CONTROL_H,
+        );
+        let cancel = Rect::new(
+            confirm.x - 8.0 - DIALOG_BUTTON_W,
+            y,
+            DIALOG_BUTTON_W,
+            SETTINGS_CONTROL_H,
+        );
+        let h = confirm.bottom() + SETTINGS_PAD;
+        let room = (window.h - h).max(0.0);
+        let (dx, dy) = (
+            (window.x + (window.w - w) / 2.0).round(),
+            (window.y + room * 0.28).round(),
+        );
+        let at = |r: Rect| Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+        DialogLayout {
+            card: at(Rect::new(0.0, 0.0, w, h)),
+            pdf_fields: fields.iter().map(|&r| at(r)).collect(),
+            header: at(header),
+            close: at(close),
+            labels: labels.into_iter().map(at).collect(),
             cancel: at(cancel),
             confirm: at(confirm),
             ..DialogLayout::default()
@@ -492,6 +553,12 @@ impl DialogLayout {
         ];
         // 选择按钮叠在输入框里面，先匹配这一项。
         (change.into_iter().chain(parts))
+            .chain(
+                self.pdf_fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &rect)| (rect, DialogPart::PdfField(i))),
+            )
             .chain(self.options.iter().map(|&(part, row)| (row, part)))
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, part)| part)

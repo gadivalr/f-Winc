@@ -654,6 +654,7 @@ impl App {
                     MenuEntry::Submenu(t!("menu-text-width").into(), text_width_menu()),
                     MenuEntry::Item(MenuCommand::MarkdownLineNumbers, true),
                     MenuEntry::Separator,
+                    MenuEntry::Item(MenuCommand::ExportPdf, self.markdown_exportable()),
                     MenuEntry::Item(
                         MenuCommand::RevealSource,
                         self.preview.markdown.menu_source.is_some(),
@@ -688,6 +689,7 @@ impl App {
                 if has_source {
                     menu.extend([
                         MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::ExportPdf, self.markdown_exportable()),
                         MenuEntry::Item(
                             MenuCommand::RevealSource,
                             self.preview.markdown.menu_source.is_some(),

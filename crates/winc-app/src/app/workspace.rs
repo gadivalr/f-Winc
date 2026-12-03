@@ -24,6 +24,7 @@ pub(super) mod outline;
 pub(crate) mod panes;
 pub(crate) mod picker;
 pub(super) mod places;
+pub(crate) mod pdf;
 pub(crate) mod project;
 pub(super) mod recent;
 pub(crate) mod search_dialog;

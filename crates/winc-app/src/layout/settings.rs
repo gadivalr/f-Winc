@@ -177,6 +177,8 @@ pub enum Setting {
     MarkdownMathFont,
     /// Markdown 预览正文的字号（`markdown.size`）。
     MarkdownSize,
+    /// 导出 PDF 时正文一栏的宽度（`pdf.contentWidth`）。
+    PdfContentWidth,
     /// Markdown 预览显示行号（`markdown.lineNumbers`）。
     MarkdownLineNumbers,
     /// Markdown 预览显示块把手：拖动排序、在上下插入新块（`markdown.drag`）。
@@ -471,6 +473,7 @@ impl Setting {
             S::MarkdownFont => "markdown.font",
             S::MarkdownMathFont => "markdown.mathFont",
             S::MarkdownSize => "markdown.size",
+            S::PdfContentWidth => "pdf.contentWidth",
             S::MarkdownLineNumbers => "markdown.lineNumbers",
             S::MarkdownDrag => "markdown.drag",
             S::MarkdownShortcuts => "markdown.shortcuts",
@@ -621,6 +624,7 @@ impl Setting {
             Setting::MarkdownFont => t!("settings-markdown-font"),
             Setting::MarkdownMathFont => t!("settings-markdown-math-font"),
             Setting::MarkdownSize => t!("settings-markdown-size"),
+            Setting::PdfContentWidth => t!("pdf-export-content-width"),
             Setting::MarkdownLineNumbers => t!("settings-markdown-line-numbers"),
             Setting::MarkdownDrag => t!("settings-markdown-drag"),
             Setting::MarkdownShortcuts => t!("settings-markdown-shortcuts"),
@@ -786,6 +790,7 @@ impl Setting {
             Setting::TextWidth => Some(t!("settings-text-width-desc")),
             Setting::SplitPreviewPosition => Some(t!("settings-split-preview-position-desc")),
             Setting::MarkdownMathFont => Some(t!("settings-markdown-math-font-desc")),
+            Setting::PdfContentWidth => Some(t!("pdf-export-content-width-desc")),
             Setting::MarkdownLineNumbers => Some(t!("settings-markdown-line-numbers-desc")),
             Setting::MarkdownDrag => Some(t!("settings-markdown-drag-desc")),
             Setting::MarkdownShortcuts => Some(t!("settings-markdown-shortcuts-desc")),
@@ -872,6 +877,7 @@ impl Setting {
             | Setting::TerminalSize
             | Setting::TerminalFontWeight
             | Setting::MarkdownSize
+            | Setting::PdfContentWidth
             | Setting::TabWidth
             | Setting::GitScanDepth
             | Setting::AiTimeout => SettingControl::Stepper,

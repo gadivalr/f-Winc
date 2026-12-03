@@ -1,0 +1,28 @@
+[package]
+name = "winc-pdf"
+description = "Escribir el Markdown maquetado como PDF vectorial, con las mismas fuentes y colores."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+winc-typeset = { workspace = true }
+winc-preview = { workspace = true }
+winc-syntax = { workspace = true }
+cpui-render = { workspace = true }
+# El mapa de caracteres y los anchos de los glifos de la fuente que se incrusta.
+swash = { workspace = true }
+# Los metadatos de la fuente (peso, inclinación, caja).
+ttf-parser = "0.25"
+# Buscar las fuentes del sistema y leer sus archivos.
+fontdb = "0.23"
+# Recortar las fuentes: solo se incrustan los glifos que se usan.
+subsetter = { version = "0.2.6", default-features = false }
+# Comprimir los flujos del PDF (las fuentes incrustadas y las imágenes).
+miniz_oxide = { workspace = true }
+
+[lints]
+workspace = true

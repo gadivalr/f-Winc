@@ -127,6 +127,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         | FormKind::AddRepository => {
             return draw_question(app, frame, layout);
         }
+        FormKind::PdfExport(_) => return draw_pdf_export(app, frame, layout),
         FormKind::Clone(_) => return draw_clone(app, frame, layout),
         FormKind::Rebase(ref form) if form.reword => return draw_reword(app, frame, layout),
         FormKind::Rebase(_) => return draw_rebase(app, frame, layout),
@@ -413,6 +414,85 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
             p.accent,
             card,
         );
+    }
+}
+
+/// 绘制导出 PDF 的对话框：标题行、纸张/字体/字号/栏宽/四边留白八行输入框和底部按钮。
+fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
+    let Some(dialog) = &app.overlays.form_dialog else {
+        return;
+    };
+    let (hover, focus, plan) = (dialog.hover, dialog.focus, app.form_plan(dialog));
+    let card = layout.card;
+    frame.rounded(card, RADIUS_CARD, p.editor_bg);
+
+    let header = layout.header;
+    ui_text(
+        frame,
+        app,
+        header.x + SETTINGS_PAD,
+        header,
+        t!("pdf-export-title"),
+        p.text,
+        card,
+    );
+    let close = layout.close;
+    draw_button(frame, p, close, card, hover == Some(DialogPart::Close), false);
+    icons::close(frame, center(close), 7.0, p.text_muted, close);
+
+    // 纸张一栏用左右方向键切换；其余各栏是普通的输入框。
+    for (i, label) in [
+        t!("pdf-export-page-size"),
+        t!("pdf-export-font"),
+        t!("pdf-export-font-size"),
+        t!("pdf-export-content-width"),
+        t!("pdf-export-margin-top"),
+        t!("pdf-export-margin-bottom"),
+        t!("pdf-export-margin-left"),
+        t!("pdf-export-margin-right"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(rect) = layout.labels.get(i) else {
+            break;
+        };
+        let w = frame.measure(Font::ui(app.fonts.ui), label);
+        ui_text(frame, app, rect.right() - w, *rect, label, p.text_muted, card);
+    }
+    for (i, rect) in layout.pdf_fields.iter().enumerate() {
+        draw_field(
+            app,
+            frame,
+            *rect,
+            DialogPart::PdfField(i),
+            &plan,
+            if i == 1 { t!("pdf-export-font-placeholder") } else { "" },
+        );
+        if i == 0 {
+            // 纸张右边一对小箭头，提示可以用方向键切换。
+            icons::fold_files(frame, (rect.right() - 10.0, center(*rect).1), false, p.text_dim, card);
+        }
+    }
+    draw_action(app, frame, layout.cancel, t!("common-cancel"), false, true, hover);
+    draw_action(
+        app,
+        frame,
+        layout.confirm,
+        plan.confirm,
+        true,
+        plan.enabled,
+        hover,
+    );
+    if let DialogPart::Cancel | DialogPart::Confirm = focus {
+        let rect = if focus == DialogPart::Cancel {
+            layout.cancel
+        } else {
+            layout.confirm
+        };
+        focus_outline(frame, rect.inset(-2.0, -2.0), RADIUS_ROW + 2.0, p.accent, card);
     }
 }
 
@@ -962,6 +1042,10 @@ fn draw_field(
     let field = match part {
         DialogPart::Second => &mut dialog.second,
         DialogPart::Third => &mut dialog.third,
+        DialogPart::PdfField(i) => match dialog.pdf_fields.get_mut(i) {
+            Some(field) => field,
+            None => &mut dialog.name,
+        },
         _ => &mut dialog.name,
     };
     let caret = draw_bar_field(app, frame, area, field, placeholder, focused);

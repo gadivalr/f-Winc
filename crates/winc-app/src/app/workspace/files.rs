@@ -1128,6 +1128,22 @@ impl App {
                     .or_else(|| self.editor.root().map(Path::to_path_buf));
                 (name, dir)
             }
+            // 导出 PDF：名字是文档的名字（去掉扩展名）加上 `.pdf`，从文档所在的目录开始。
+            Pick::ExportPdf(id) => {
+                let doc = self.editor.document(*id);
+                let name = match doc {
+                    Some(doc) => {
+                        let name = doc.name();
+                        let stem = name.rsplit_once('.').map_or(name.as_ref(), |(stem, _)| stem);
+                        format!("{stem}.pdf")
+                    }
+                    None => "untitled.pdf".to_owned(),
+                };
+                let dir = doc
+                    .and_then(|d| d.path.as_ref()?.parent().map(Path::to_path_buf))
+                    .or_else(|| self.editor.root().map(Path::to_path_buf));
+                (name, dir)
+            }
             Pick::FolderOf(dir) => (String::new(), Some(dir.clone())),
             Pick::KeyFile => (String::new(), crate::app::remote::key_dir()),
             Pick::SaveProject => self.project_save_place(),
@@ -1177,10 +1193,12 @@ impl App {
                     dir: dir.as_deref(),
                     types: &[],
                 },
-                Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings => Panel::Save {
-                    name: &name,
-                    dir: dir.as_deref(),
-                },
+                Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings | Pick::ExportPdf(_) => {
+                    Panel::Save {
+                        name: &name,
+                        dir: dir.as_deref(),
+                    }
+                }
             };
 
             let unshown = kind.clone();
@@ -1265,6 +1283,13 @@ impl App {
                     },
                     t!("cmd-save-as"),
                 ),
+                Pick::ExportPdf(_) => (
+                    Choose::Save {
+                        name: &name,
+                        dir: dir.as_deref(),
+                    },
+                    t!("cmd-export-pdf"),
+                ),
                 Pick::SaveProject => (
                     Choose::Save {
                         name: &name,
@@ -1304,6 +1329,7 @@ impl App {
                 Pick::AddFolder => t!("cmd-add-folder"),
                 Pick::WslFolder(_) => t!("cmd-open-wsl-folder"),
                 Pick::SaveAs(_) => t!("cmd-save-as"),
+                Pick::ExportPdf(_) => t!("cmd-export-pdf"),
                 Pick::SaveProject => t!("cmd-save-project-as"),
                 Pick::ExportSettings => t!("cmd-export-settings"),
                 Pick::ImportTheme => t!("theme-import-file"),
@@ -1354,7 +1380,8 @@ impl App {
                     | Pick::WorktreeFolder
                     | Pick::AddFolder
                     | Pick::Download(_) => dialog.pick_folder(),
-                    Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings => {
+                    Pick::SaveAs(_) | Pick::SaveProject | Pick::ExportSettings
+                    | Pick::ExportPdf(_) => {
                         dialog.set_file_name(&name).save_file()
                     }
                 };
@@ -1407,6 +1434,7 @@ impl App {
             | Pick::SaveProject
             | Pick::OpenProject
             | Pick::ExportSettings
+            | Pick::ExportPdf(_)
             | Pick::ImportTheme
             | Pick::ImportSettings => None,
         };
@@ -1433,6 +1461,7 @@ impl App {
                     self.save_then_close(prompt);
                 }
             }
+            Pick::ExportPdf(id) => self.export_pdf_to(id, path),
         }
 
         self.request_redraw();

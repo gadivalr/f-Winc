@@ -34,6 +34,9 @@ impl App {
             Focus::Dialog => self.overlays.form_dialog.as_mut().map(|d| match d.focus {
                 crate::layout::DialogPart::Second => &mut d.second,
                 crate::layout::DialogPart::Third => &mut d.third,
+                crate::layout::DialogPart::PdfField(i) => {
+                    d.pdf_fields.get_mut(i).unwrap_or(&mut d.name)
+                }
                 _ => &mut d.name,
             }),
             Focus::TerminalFind => self.terminal.find.as_mut().map(|f| &mut f.field),

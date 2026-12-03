@@ -151,6 +151,7 @@ impl App {
                     self.pick(Pick::SaveAs(id));
                 }
             }
+            ExportPdf => self.export_active_pdf(),
             // Git 面板（日志或筛选输入框）获得焦点时关闭面板中显示的日志，不关闭编辑区的标签。
             CloseTab if self.git_panel_focused() => {
                 self.close_panel_log(self.git.panel.at);
@@ -725,6 +726,12 @@ impl App {
                 return false;
             }
             Action::RunConfiguration if self.editor.root().is_none() => return false,
+            // 导出 PDF：只对 Markdown 文档可用；大文件不能预览，也不能导出。
+            Action::ExportPdf => {
+                return self.editor.active().is_some_and(|doc| {
+                    doc.preview_kind() == Some(winc_editor::PreviewKind::Markdown)
+                });
+            }
             // 焦点不在文件树或没有选中项时不可用：快捷键不被占用，交给其他控件处理。
             Action::CopyAsPrompt => {
                 return self.focus == Focus::Tree

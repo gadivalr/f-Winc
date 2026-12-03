@@ -9,6 +9,7 @@ mod blank_lines;
 mod drag;
 mod drag_drop;
 mod epub;
+mod export;
 mod images;
 mod insert;
 mod latex;

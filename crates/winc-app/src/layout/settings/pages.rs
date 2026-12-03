@@ -296,6 +296,7 @@ impl SettingsPage {
                         S::MarkdownSelectionToolbar,
                     ],
                 ),
+                group(t!("settings-group-pdf"), vec![S::PdfContentWidth]),
                 group(t!("settings-group-latex"), vec![S::LatexPath]),
             ],
             SettingsPage::Terminal => {
@@ -516,7 +517,8 @@ impl Setting {
             | S::MarkdownSize
             | S::TextWidth
             | S::MarkdownLineNumbers
-            | S::MarkdownDrag => SettingsPage::Markdown,
+            | S::MarkdownDrag
+            | S::PdfContentWidth => SettingsPage::Markdown,
             S::RemoteImages | S::MarkdownShortcuts | S::MarkdownFocus | S::MarkdownTypewriter => {
                 SettingsPage::Markdown
             }

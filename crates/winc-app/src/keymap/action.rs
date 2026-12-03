@@ -50,6 +50,8 @@ pub enum Action {
     OpenRecentFile,
     Save,
     SaveAs,
+    /// 把当前文档导出为 PDF（与预览的排版一样）。
+    ExportPdf,
     CloseTab,
     CloseOtherTabs,
     CloseAllTabs,
@@ -560,6 +562,7 @@ impl Action {
             OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
+            ExportPdf => t!("cmd-export-pdf"),
             CloseTab => t!("cmd-close-tab"),
             CloseOtherTabs => t!("cmd-close-other-tabs"),
             CloseAllTabs => t!("cmd-close-all-tabs"),
@@ -922,7 +925,8 @@ impl Action {
             | InstallShellCommand
             | UninstallShellCommand => Group::General,
             NewFile | OpenFile | OpenFolder | OpenProject | AddFolder | SaveProjectAs
-            | RemoteConnect | RemoteDisconnect | Save | SaveAs | CloseTab | CloseOtherTabs
+            | RemoteConnect | RemoteDisconnect | Save | SaveAs | ExportPdf | CloseTab
+            | CloseOtherTabs
             | CloseAllTabs | ReopenClosed | NextTab | PreviousTab | FocusTab1 | FocusTab2
             | FocusTab3 | FocusTab4 | FocusTab5 | FocusTab6 | FocusTab7 | FocusTab8 | FocusTab9
             | SwitchTab | SwitchTabBack | CloseFolder | CloseWindow | CopyPath
