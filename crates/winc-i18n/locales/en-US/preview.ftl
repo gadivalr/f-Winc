@@ -70,6 +70,13 @@ preview-markdown-drop-restructures = Can’t move here: this would change the do
 preview-markdown-insert-above = Insert Block Above
 preview-markdown-insert-below = Insert Block Below
 
+## Math formula errors
+
+preview-math-dimension-invalid = Invalid row spacing “{ $raw }”: { $reason } (position { $position })
+preview-math-dimension-number = invalid number
+preview-math-dimension-unit-missing = missing unit
+preview-math-dimension-unit-unknown = unknown unit “{ $unit }”
+
 ## Markdown table toolbar
 
 preview-table-insert-row = Insert Row

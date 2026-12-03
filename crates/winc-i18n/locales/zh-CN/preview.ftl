@@ -70,6 +70,13 @@ preview-markdown-drop-restructures = 无法移到这里：会改变文档的结�
 preview-markdown-insert-above = 在上方插入块
 preview-markdown-insert-below = 在下方插入块
 
+## Math formula errors
+
+preview-math-dimension-invalid = Invalid row spacing “{ $raw }”: { $reason } (position { $position })
+preview-math-dimension-number = invalid number
+preview-math-dimension-unit-missing = missing unit
+preview-math-dimension-unit-unknown = unknown unit “{ $unit }”
+
 ## Markdown 表格工具栏
 
 preview-table-insert-row = 插入行

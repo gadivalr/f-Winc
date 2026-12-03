@@ -8,14 +8,14 @@
 //! 坐标和尺寸都是逻辑像素。
 
 use cpui_render::{Color, FontKind, Rect, Stroke};
-use winc_preview::markdown::math::{self, Accent, Class, Font, Grid, Node};
+use winc_preview::markdown::math::{self, Accent, Class, Dim, Font, Grid, Node, Unit};
 
 use super::{Cx, Item};
 
 mod support;
 
 pub(crate) use support::polyline;
-use support::{drawn_delimiter, italic_letter, letter, named_color, single_glyph, spacing};
+use support::{drawn_delimiter, italic_letter, letter, named_color, single_glyph, snap_v, spacing};
 
 /// 括号用放大的字绘制时的最大放大倍数（无量纲，相对于字的自然高度）；更高的括号画出来。
 const GLYPH_STRETCH: f32 = 2.2;
@@ -140,9 +140,44 @@ impl Math<'_, '_, '_> {
         self.size(level) * 0.25
     }
 
-    /// 分数线、根号的粗细（逻辑像素）：字号的 0.045 倍，至少 0.8（再细会发虚）。
+    /// 1 个设备像素换算成逻辑像素：线再细栅格化时会按位置丢失（分数线间歇消失的原因）。
+    fn hairline(&self) -> f32 {
+        1.0 / self.cx.frame.scale().max(1e-3)
+    }
+
+    /// 分数线、根号、括号描边的粗细（逻辑像素）：字号的 0.04 倍（读不到字体的
+    /// `post.underlineThickness` 时的后备值，接近 MATH 表里的 `FractionRuleThickness`），
+    /// 但不低于 1 个设备像素。
     fn rule(&self, level: Level) -> f32 {
-        (self.size(level) * 0.045).max(0.8)
+        (self.size(level) * 0.04).max(self.hairline())
+    }
+
+    /// 把纵向的 `[top, top + h]`（逻辑像素）对齐到设备像素网格，并保证至少盖住
+    /// 1 个设备像素：返回对齐后的 `(top, h)`。横线落在像素缝里时栅格化会丢掉。
+    fn snap_v(&self, top: f32, h: f32) -> (f32, f32) {
+        snap_v(self.cx.frame.scale(), self.hairline(), top, h)
+    }
+
+    /// `\\[<dimensión>]` 的额外行距换算成逻辑像素：`em`、`ex` 相对当前字号 `s`
+    /// （`ex` 取数学字体小写 x 的实际高度），其余是绝对单位（1 px = 1 逻辑像素，
+    /// 1 pt = 4/3 px，1 in = 96 px，1 cm = 96/2.54 px，1 mm = 96/25.4 px）。
+    fn dim_px(&self, dim: &Dim, s: f32) -> f32 {
+        match dim.unit {
+            Unit::Em => dim.value * s,
+            Unit::Ex => {
+                dim.value
+                    * self
+                        .cx
+                        .frame
+                        .metrics(cpui_render::Font::new(self.cx.math_font, s))
+                        .x_height
+            }
+            Unit::Px => dim.value,
+            Unit::Pt => dim.value * 4.0 / 3.0,
+            Unit::Mm => dim.value * 96.0 / 25.4,
+            Unit::Cm => dim.value * 96.0 / 2.54,
+            Unit::In => dim.value * 96.0,
+        }
     }
 
     /// 排一个节点。
@@ -377,12 +412,15 @@ impl Math<'_, '_, '_> {
         out.put(d, (w - dw) / 2.0, v);
         out.w = w;
         if bar {
+            // 分数线：宽盖住分子、分母中较宽的（`w` 已是两者较宽加留白），粗细不低于
+            // 1 个设备像素，纵向对齐到像素网格，免得栅格化时按位置丢失。
+            let (y, h) = self.snap_v(-axis - t / 2.0, t);
             out.items.push(Item::Fill {
-                rect: Rect::new(pad / 2.0, -axis - t / 2.0, w - pad, t),
+                rect: Rect::new(pad / 2.0, y, w - pad, h),
                 color: env.color,
                 radius: 0.0,
             });
-            out.asc = out.asc.max(axis + t);
+            out.asc = out.asc.max(-y);
         }
         if !bar {
             // `\binom`：两边加圆括号。
@@ -511,8 +549,15 @@ impl Math<'_, '_, '_> {
                 }
             }
         }
-        // 斜体字母右上角往外伸，上标往右挪一点。
-        let kern = if italic_letter(base) { s * 0.05 } else { 0.0 };
+        // 斜体字母右上角往外伸、大运算符（`∫`）的上端往右撇：上标往右挪一点。
+        // 这是 TeX 的斜体校正（italic correction）；字体没有 MATH 表可读时按字号估算。
+        let kern = if italic_letter(base) {
+            s * 0.05
+        } else if matches!(base, Node::Op(..)) {
+            s * 0.12
+        } else {
+            0.0
+        };
         let bw = b.w;
         let mut out = MathBox::default();
         out.put(b, 0.0, 0.0);
@@ -574,11 +619,13 @@ impl Math<'_, '_, '_> {
             return Laid::new(self.glyphs(text, Font::Roman, env), Class::Op);
         }
         let integral = matches!(text, "∫" | "∬" | "∭" | "∮" | "∯");
+        // 独立成行时用「display 变体」：字体没有 MATH 表的变体时只能放大字号，
+        // display 下积分约 2.5 倍、其余大运算符约 1.6 倍（接近 TeX 用 cmex 字体的效果）。
         let factor = match (env.level == Level::Display, integral) {
-            (true, true) => 2.0,
-            (true, false) => 1.45,
-            (false, true) => 1.2,
-            (false, false) => 1.05,
+            (true, true) => 2.5,
+            (true, false) => 1.6,
+            (false, true) => 1.25,
+            (false, false) => 1.1,
         };
         let s = self.size(env.level);
         let mut b = self.glyphs(text, Font::Roman, env);
@@ -762,10 +809,14 @@ impl Math<'_, '_, '_> {
         (delta * 2.0 * 0.901).max(delta * 2.0 - self.size(level) * 0.5)
     }
 
-    /// 高 `target` 的括号 `delim`：不高时用字，高一点的把字放大，再高的画出来。
+    /// 高 `target` 的括号 `delim`：不比字高时用字；比字高时画成矢量描边，线宽只取字号的
+    /// 固定比例（字号整体放大会让笔画跟着变粗、字变宽，括号会又宽又粗）。
     ///
-    /// 字最多放大到 [`GLYPH_STRETCH`] 倍。没有画法的符号（`\left a`）不再继续放大：按内容高度
+    /// 只有没有画法的符号才退回放大的字，且最多放大到 [`GLYPH_STRETCH`] 倍：按内容高度
     /// 放大时字号没有上限，数千行的矩阵会要求光栅化数万像素高的字形，占用数 GB 内存。
+    ///
+    /// 高度以数学轴为中心（见 [`Math::fence_height`]）。如果以后支持读字体的 MATH 表，
+    /// 有变体的字体应优先用字体自己的变体，这里画描边只是没有变体时的后备。
     fn delimiter(&mut self, delim: &str, target: f32, env: Env) -> MathBox {
         let s = self.size(env.level);
         if delim.is_empty() {
@@ -782,47 +833,47 @@ impl Math<'_, '_, '_> {
         let axis = self.axis(env.level);
         let (top, bottom) = (-axis - target / 2.0, -axis + target / 2.0);
         let t = self.rule(env.level);
-        let drawn = drawn_delimiter(delim, top, bottom, s, t);
-        let Some((w, strokes, width)) = drawn.filter(|_| target > natural * GLYPH_STRETCH) else {
-            // 放大字号，墨迹的中间对着数学轴。
-            let f = (target / natural).min(GLYPH_STRETCH);
-            let mut big = self.glyphs(
-                delim,
-                Font::Roman,
-                Env {
-                    level: env.level,
-                    ..env
-                },
-            );
-            let size = s * f;
-            if let Some(Item::Text { font, .. }) = big.items.first_mut() {
-                font.size = size;
-            }
-            let w = self
-                .cx
-                .frame
-                .measure(cpui_render::Font::new(self.cx.math_font, size), delim);
-            let (asc, desc) = (glyph.asc * f, glyph.desc * f);
-            let dy = (asc - desc) / 2.0 - axis;
-            let mut out = MathBox::default();
-            out.put(
-                MathBox {
-                    w,
-                    asc,
-                    desc,
-                    items: big.items,
-                },
-                0.0,
-                dy,
-            );
-            return out;
-        };
-        MathBox {
-            w,
-            asc: -top,
-            desc: bottom,
-            items: vec![Item::path(strokes, width, env.color)],
+        // 优先画描边：宽度和线宽都只与字号有关，不随高度放大。
+        if let Some((w, strokes, width)) = drawn_delimiter(delim, top, bottom, s, t) {
+            return MathBox {
+                w,
+                asc: -top,
+                desc: bottom,
+                items: vec![Item::path(strokes, width, env.color)],
+            };
         }
+        // 没有画法的符号：放大字号，墨迹的中间对着数学轴。
+        let f = (target / natural).min(GLYPH_STRETCH);
+        let mut big = self.glyphs(
+            delim,
+            Font::Roman,
+            Env {
+                level: env.level,
+                ..env
+            },
+        );
+        let size = s * f;
+        if let Some(Item::Text { font, .. }) = big.items.first_mut() {
+            font.size = size;
+        }
+        let w = self
+            .cx
+            .frame
+            .measure(cpui_render::Font::new(self.cx.math_font, size), delim);
+        let (asc, desc) = (glyph.asc * f, glyph.desc * f);
+        let dy = (asc - desc) / 2.0 - axis;
+        let mut out = MathBox::default();
+        out.put(
+            MathBox {
+                w,
+                asc,
+                desc,
+                items: big.items,
+            },
+            0.0,
+            dy,
+        );
+        out
     }
 
     /// 排 `\begin{matrix}` 这类网格，按 `grid.align` 对齐各列。
@@ -885,6 +936,15 @@ impl Math<'_, '_, '_> {
             }
         };
         let row_gap = if grid.display { s * 0.25 } else { s * 0.15 };
+        // `\\[<dimensión>]` 要求的额外行距，换算到这一层的字号，加在正常的行距上。
+        let extras: Vec<f32> = (0..cells.len())
+            .map(|i| {
+                grid.row_extra
+                    .get(i)
+                    .and_then(|e| e.as_ref())
+                    .map_or(0.0, |d| self.dim_px(d, s))
+            })
+            .collect();
         let heights: Vec<(f32, f32)> = cells
             .iter()
             .map(|row| {
@@ -894,11 +954,12 @@ impl Math<'_, '_, '_> {
             })
             .collect();
         let total: f32 = heights.iter().map(|(a, d)| a + d).sum::<f32>()
-            + row_gap * heights.len().saturating_sub(1) as f32;
+            + row_gap * heights.len().saturating_sub(1) as f32
+            + extras.iter().take(heights.len().saturating_sub(1)).sum::<f32>();
         let axis = self.axis(level);
         let mut body = MathBox::default();
         let mut y = -axis - total / 2.0;
-        for (row, &(a, d)) in cells.into_iter().zip(&heights) {
+        for (i, (row, &(a, d))) in cells.into_iter().zip(&heights).enumerate() {
             let baseline = y + a;
             let mut x = 0.0;
             for (j, cell) in row.into_iter().enumerate() {
@@ -912,7 +973,7 @@ impl Math<'_, '_, '_> {
                 body.put(cell, x + dx, baseline);
                 x += widths[j];
             }
-            y = baseline + d + row_gap;
+            y = baseline + d + row_gap + extras.get(i).copied().unwrap_or(0.0);
         }
         body.w = (0..cols).map(|j| gap(j) + widths[j]).sum();
         body.asc = body.asc.max(axis + total / 2.0);

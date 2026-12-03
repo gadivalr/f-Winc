@@ -553,3 +553,204 @@ fn thai_paragraphs_wrap_between_words() {
         );
     }
 }
+
+/// 公式字号：正文 16 乘上 math 模块的 SCALE（1.1）。
+const MATH_SIZE: f32 = 16.0 * 1.1;
+
+/// 分数线：粗细不低于 1 个设备像素（scale 1 和 2 都测），宽盖住分子、分母的文字。
+#[test]
+fn fraction_bar_is_at_least_one_device_pixel_and_covers_the_content() {
+    for scale in [1.0, 2.0] {
+        let fonts = FontSet::default();
+        let mut renderer =
+            Renderer::offscreen_with(800.0, 600.0, scale, Color::hex(0xffffff), &fonts).unwrap();
+        // 只有 display 公式：块里的文字项就都是分子、分母，便于断言盖住。
+        for md in ["$$\\frac{a}{b}$$", "$$\\frac{aaaa}{bbbb}$$"] {
+            let laid = lay_in(&mut renderer, md, 600.0, &HashMap::new(), (0.0, 0.0));
+            let items = &laid[0].0.items;
+            let bars: Vec<Rect> = items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Fill { rect, .. } => Some(*rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(bars.len(), 1, "{md}（scale {scale}）：应只有一条分数线");
+            let bar = bars[0];
+            assert!(
+                bar.h * scale >= 1.0,
+                "{md}（scale {scale}）：分数线高 {:.2}，应不低于 1 px de dispositivo",
+                bar.h
+            );
+            let texts: Vec<(f32, Font, String)> = items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Text { x, text, font, .. } => Some((*x, *font, text.to_string())),
+                    _ => None,
+                })
+                .collect();
+            assert!(texts.len() >= 2, "{md}：应有分子、分母的文字项");
+            renderer.draw(|frame| {
+                for (x, font, text) in &texts {
+                    let w = frame.measure(*font, text);
+                    assert!(
+                        bar.x <= *x + 0.01 && bar.right() >= x + w - 0.01,
+                        "{md}：分数线 [{:.1}, {:.1}] 盖不住 {text:?}（[{x:.1}, {:.1}]）",
+                        bar.x,
+                        bar.right(),
+                        x + w
+                    );
+                }
+            });
+        }
+        // 行内公式里分数线同样不低于 1 个设备像素。
+        let laid = lay_in(
+            &mut renderer,
+            "$x + \\frac{a}{b}$",
+            600.0,
+            &HashMap::new(),
+            (0.0, 0.0),
+        );
+        let bars: Vec<Rect> = laid[0]
+            .0
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Fill { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars.len(), 1);
+        assert!(bars[0].h * scale >= 1.0, "行内分数线高 {:.2}", bars[0].h);
+    }
+}
+
+/// 比内容高的括号画成矢量描边：线宽固定在 1 px 左右（不低于 1 个设备像素、不随高度
+/// 变粗变宽）；不比内容高时仍用原来的字。
+#[test]
+fn stretched_delimiters_are_vector_strokes_not_scaled_glyphs() {
+    // 双层分式：括号比字高很多。
+    let laid = lay("$$\\left(\\frac{\\frac{a}{b}}{c}\\right)$$", 600.0);
+    let items = &laid[0].0.items;
+    let paths: Vec<(Rect, f32)> = items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Path { rect, width, .. } => Some((*rect, *width)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 2, "左右括号都应画成描边，画成了 {} 条", paths.len());
+    for (rect, width) in &paths {
+        // scale = 1：线宽 1.2 左右，且不低于 1 px。
+        assert!(
+            *width >= 1.0 && *width <= MATH_SIZE * 0.15,
+            "描边线宽 {width} 应固定在 1 px 左右，不随高度放大"
+        );
+        assert!(
+            rect.w / rect.h < 0.4,
+            "括号太宽：宽 {:.1} / 高 {:.1}",
+            rect.w,
+            rect.h
+        );
+    }
+    // 没有被放大的字形（原来会把括号字形放大到 2.2 倍，又宽又粗）。
+    assert!(
+        items
+            .iter()
+            .all(|i| !matches!(i, Item::Text { font, .. } if font.size > MATH_SIZE * 1.01)),
+        "不应有放大的括号字形"
+    );
+    // 内容矮时括号仍是原来的字。
+    let laid = lay("$$\\left(x\\right)$$", 600.0);
+    let parens: Vec<f32> = laid[0]
+        .0
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Text { text, font, .. } if text.as_ref() == "(" || text.as_ref() == ")" => {
+                Some(font.size)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(parens.len(), 2, "{parens:?}");
+    assert!(parens.iter().all(|&s| s <= MATH_SIZE * 1.01), "{parens:?}");
+}
+
+/// `\\[<dimensión>]`：额外行距加在正常行距上，`\\[1em]` 正好多 1 em（公式字号），
+/// 负值和绝对单位也按换算生效。
+#[test]
+fn line_break_dimension_adds_the_requested_space_between_rows() {
+    let height = |md: &str| lay(md, 600.0)[0].1;
+    let plain = height("$$\\begin{aligned} a &= b \\\\ &= c \\end{aligned}$$");
+    let em = height("$$\\begin{aligned} a &= b \\\\[1em] &= c \\end{aligned}$$");
+    let neg = height("$$\\begin{aligned} a &= b \\\\[-0.5em] &= c \\end{aligned}$$");
+    let pt = height("$$\\begin{aligned} a &= b \\\\[12pt] &= c \\end{aligned}$$");
+    let bare = height("$$a \\\\ b$$");
+    let bare_em = height("$$a \\\\[1em] b$$");
+    // aligned 是 display 层级，这一层的 1 em = 公式字号。
+    assert!(
+        (em - plain - MATH_SIZE).abs() < 1.0,
+        "\\\\[1em] 应比普通 \\\\ 多 {MATH_SIZE}px：{:.1}",
+        em - plain
+    );
+    assert!(
+        (neg - plain + 0.5 * MATH_SIZE).abs() < 1.0,
+        "\\\\[-0.5em] 应少 {:.1}px：{:.1}",
+        0.5 * MATH_SIZE,
+        neg - plain
+    );
+    assert!(
+        (pt - plain - 16.0).abs() < 1.0,
+        "\\\\[12pt] 应多 16px（1pt = 4/3px）：{:.1}",
+        pt - plain
+    );
+    // 公式外的多行（排成表格）也一样。
+    assert!(
+        (bare_em - bare - MATH_SIZE).abs() < 1.0,
+        "公式外的 \\\\[1em] 应多 {MATH_SIZE}px：{:.1}",
+        bare_em - bare
+    );
+}
+
+/// display 的 `∫` 放大到约 2.5 倍公式字号（字体没有 MATH 变体时用字号代替），
+/// 上下标从它的右端再往右挪（斜体校正）。
+#[test]
+fn display_integral_is_large_and_its_limits_get_italic_correction() {
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let laid = lay_in(
+        &mut renderer,
+        "$$\\int_0^2 f(x)\\,dx$$",
+        600.0,
+        &HashMap::new(),
+        (0.0, 0.0),
+    );
+    let items = &laid[0].0.items;
+    let integral = items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text { x, text, font, .. } if text.as_ref() == "∫" => Some((*x, font.size)),
+            _ => None,
+        })
+        .expect("应有 ∫");
+    assert!(
+        integral.1 > MATH_SIZE * 2.2,
+        "display 的 ∫ 字号应约 2.5×{MATH_SIZE}：{}",
+        integral.1
+    );
+    let sup = items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text { x, text, .. } if text.as_ref() == "2" => Some(*x),
+            _ => None,
+        })
+        .expect("应有上标 2");
+    renderer.draw(|frame| {
+        let w = frame.measure(Font::new(FontKind::Math, integral.1), "∫");
+        assert!(
+            sup >= integral.0 + w + 0.5,
+            "上标 {sup} 应在 ∫ 右端（{:.1}+{w:.1}）之右，带斜体校正",
+            integral.0
+        );
+    });
+}

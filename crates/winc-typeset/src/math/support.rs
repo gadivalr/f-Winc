@@ -102,6 +102,17 @@ pub(crate) fn polyline(points: &[(f32, f32)]) -> Vec<Stroke> {
         .collect()
 }
 
+/// 把纵向的 `[top, top + h]`（逻辑像素）对齐到 `scale` 倍率的设备像素网格，并保证至少
+/// 盖住 1 个设备像素（`hairline` = 1/scale）：返回对齐后的 `(top, h)`。
+///
+/// 横线比 1 个设备像素细、又正好落在像素缝里时，栅格化会把它丢掉（分数线间歇消失）。
+pub(crate) fn snap_v(scale: f32, hairline: f32, top: f32, h: f32) -> (f32, f32) {
+    let s = scale.max(1e-3);
+    let top_px = (top * s).floor();
+    let bottom_px = (top * s + h.max(hairline) * s).ceil();
+    (top_px / s, (bottom_px - top_px) / s)
+}
+
 /// 二次贝塞尔曲线 `a`→`b`（控制点 `c`）上的 `n + 1` 个点。
 fn bezier(a: (f32, f32), c: (f32, f32), b: (f32, f32), n: usize) -> Vec<(f32, f32)> {
     (0..=n)
@@ -231,5 +242,18 @@ mod tests {
         assert_eq!(italic('Ω'), '𝛺');
         assert_eq!(italic('ı'), '𝚤');
         assert_eq!(letter('Γ', Font::Roman), 'Γ');
+    }
+
+    /// 横线对齐到设备像素网格后：上边缘落在网格上，高度不低于 1 个设备像素。
+    #[test]
+    fn snap_v_aligns_to_the_device_grid_and_keeps_one_pixel() {
+        for (scale, top, h) in [(1.0, 23.1152, 0.8), (1.0, -4.4, 0.7), (2.0, 10.3, 0.4), (2.0, 7.77, 0.5), (3.0, 0.13, 0.2)] {
+            let hairline = 1.0 / scale;
+            let (y, height) = snap_v(scale, hairline, top, h);
+            assert_eq!((y * scale).fract(), 0.0, "scale {scale} 上边缘 {y} 未对齐");
+            assert!(height * scale >= 1.0, "scale {scale} 高 {height} < 1 px de dispositivo");
+            assert!(height >= h, "scale {scale} 高 {height} 变小了");
+            assert!(y <= top + 1e-4, "scale {scale} 上边缘 {y} 不应高于原来的 {top}");
+        }
     }
 }

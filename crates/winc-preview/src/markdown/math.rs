@@ -6,6 +6,10 @@
 
 mod table;
 
+use std::hash::Hash;
+
+use winc_i18n::t;
+
 use table::{Kind, lookup};
 
 /// 公式结构树允许的最大嵌套层数（层）：每个 `{…}`、`\left…\right`、环境，以及作为参数的命令
@@ -79,11 +83,80 @@ pub enum Accent {
     UnderBrace,
 }
 
+/// `\\[<dimensión>]` 里的长度单位。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Unit {
+    /// 字号的倍数（相对当前字号）。
+    Em,
+    /// 小写 x 的高度（相对当前字号）。
+    Ex,
+    /// 点（1 pt = 4/3 px 逻辑像素）。
+    Pt,
+    /// 逻辑像素。
+    Px,
+    /// 毫米（1 mm = 96/25.4 px）。
+    Mm,
+    /// 厘米（1 cm = 96/2.54 px）。
+    Cm,
+    /// 英寸（1 in = 96 px）。
+    In,
+}
+
+/// `\\[1em]` 这类行间距：数值和单位。解析时不知道字号，排版时再换算成像素。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dim {
+    /// 数值（可为负，如 `\\[-0.5em]`）。
+    pub value: f32,
+    /// 单位。
+    pub unit: Unit,
+}
+
+// `f32` 没有 `Eq`/`Hash`：按位比较、按位哈希，`Grid`（因此 `Node`）才能继续派生。
+impl Eq for Dim {}
+
+impl Hash for Dim {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.value.to_bits().hash(state);
+        self.unit.hash(state);
+    }
+}
+
+impl Dim {
+    /// 解析 `\\[…]` 括号里的原文：可选符号、十进制数和单位（`em`、`ex`、`pt`、`px`、`mm`、
+    /// `cm`、`in`，不区分大小写），数字和单位之间可以有空格。
+    ///
+    /// # Errors
+    ///
+    /// 数字不是合法的数，或单位不是上面那些时，返回原因（已翻译）。
+    pub fn parse(raw: &str) -> Result<Dim, String> {
+        let text = raw.trim();
+        let (num, unit) = text.split_at(text.find(char::is_alphabetic).unwrap_or(text.len()));
+        let value: f32 = num
+            .trim()
+            .parse()
+            .map_err(|_| t!("preview-math-dimension-number").to_owned())?;
+        let unit = match unit.trim().to_ascii_lowercase().as_str() {
+            "em" => Unit::Em,
+            "ex" => Unit::Ex,
+            "pt" => Unit::Pt,
+            "px" => Unit::Px,
+            "mm" => Unit::Mm,
+            "cm" => Unit::Cm,
+            "in" => Unit::In,
+            "" => return Err(t!("preview-math-dimension-unit-missing").to_owned()),
+            other => return Err(t!("preview-math-dimension-unit-unknown", unit = other)),
+        };
+        Ok(Dim { value, unit })
+    }
+}
+
 /// 矩阵这类环境的列对齐方式与两侧括号。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Grid {
     /// 各行各格。
     pub rows: Vec<Vec<Node>>,
+    /// 各行之后 `\\[<dimensión>]` 要求的额外行距，与 `rows` 同长（最后一行的不用）；没有时为 `None`。
+    pub row_extra: Vec<Option<Dim>>,
     /// 各列的对齐：`l`、`c`、`r`；列数超过这个列表时按最后一项对齐，列表为空时居中。
     ///
     /// `aligned` 这类环境按「右左右左」交替。
@@ -164,7 +237,7 @@ pub fn parse(tex: &str) -> Node {
         right: String::new(),
         depth: 0,
     };
-    let rows = parser.rows();
+    let (rows, row_extra) = parser.rows();
     match <[Vec<Node>; 1]>::try_from(rows) {
         Ok([row]) if row.len() == 1 => match row.into_iter().next() {
             // 只有一个节点（比如整个公式是一个环境）：不用再包一层。
@@ -173,18 +246,20 @@ pub fn parse(tex: &str) -> Node {
             }
             node => node.unwrap_or_else(Node::empty),
         },
-        Ok([row]) => grid(vec![row], vec!['r', 'l']),
+        Ok([row]) => grid(vec![row], row_extra, vec!['r', 'l']),
         Err(rows) => {
             let columns = rows.iter().any(|r| r.len() > 1);
-            grid(rows, if columns { vec!['r', 'l'] } else { vec!['c'] })
+            let align = if columns { vec!['r', 'l'] } else { vec!['c'] };
+            grid(rows, row_extra, align)
         }
     }
 }
 
 /// 不在环境里写的多行公式。
-fn grid(rows: Vec<Vec<Node>>, align: Vec<char>) -> Node {
+fn grid(rows: Vec<Vec<Node>>, row_extra: Vec<Option<Dim>>, align: Vec<char>) -> Node {
     Node::Grid(Grid {
         rows,
+        row_extra,
         align,
         left: String::new(),
         right: String::new(),
@@ -213,8 +288,8 @@ enum End {
     Done,
     /// `&`：下一格。
     Column,
-    /// `\\`：下一行。
-    Line,
+    /// `\\`：下一行；`\\[<dimensión>]` 带着额外的行距。
+    Line(Option<Dim>),
 }
 
 struct Parser {
@@ -239,9 +314,11 @@ impl Parser {
 
     /// 一格一格、逐行读到 `\end` 或者结尾。
     ///
-    /// 末尾 `\\` 留下的空行不保留。
-    fn rows(&mut self) -> Vec<Vec<Node>> {
+    /// 返回各行各格，以及每行之后 `\\[<dimensión>]` 要求的额外行距（与行同长）。末尾 `\\`
+    /// 留下的空行不保留。
+    fn rows(&mut self) -> (Vec<Vec<Node>>, Vec<Option<Dim>>) {
         let mut rows: Vec<Vec<Node>> = vec![Vec::new()];
+        let mut row_extra: Vec<Option<Dim>> = Vec::new();
         loop {
             let (cell, end) = self.row(Stop::Cell);
             if let Some(row) = rows.last_mut() {
@@ -249,7 +326,10 @@ impl Parser {
             }
             match end {
                 End::Column => {}
-                End::Line => rows.push(Vec::new()),
+                End::Line(extra) => {
+                    row_extra.push(extra);
+                    rows.push(Vec::new());
+                }
                 End::Done => break,
             }
         }
@@ -259,8 +339,10 @@ impl Parser {
                 .is_some_and(|r| r.len() == 1 && r[0] == Node::empty())
         {
             rows.pop();
+            row_extra.pop();
         }
-        rows
+        row_extra.resize(rows.len(), None);
+        (rows, row_extra)
     }
 
     /// 读一个命令名（`\` 已经读过）：一串字母，或者一个别的字。
@@ -331,11 +413,9 @@ impl Parser {
                     let name = self.command();
                     match name.as_str() {
                         "\\" if stop == Stop::Cell => {
-                            // `\\[2pt]` 这类行距：忽略。
-                            if self.peek() == Some('[') {
-                                self.skip_to(']');
-                            }
-                            return (Node::Row(nodes), End::Line);
+                            // `\\[2pt]` 这类额外行距：方括号紧跟 `\\`（容忍空格）时才是参数。
+                            let extra = self.line_extra(&mut nodes);
+                            return (Node::Row(nodes), End::Line(extra));
                         }
                         "end" if stop == Stop::Cell => {
                             self.group_text();
@@ -387,12 +467,41 @@ impl Parser {
         Node::Error(text)
     }
 
-    /// 跳到 `close` 之后。
-    fn skip_to(&mut self, close: char) {
+    /// `\\` 之后可选的 `[<dimensión>]` 行距：方括号紧跟 `\\`（容忍中间的空格和制表符）时才算
+    /// 参数，读到 `]` 为止。维度无效时在 `nodes` 末尾记一个带位置的错误节点，行距按没有处理。
+    ///
+    /// 换行不算：LaTeX 的 `\\[1em]` 要和 `\\` 在同一行。
+    fn line_extra(&mut self, nodes: &mut Vec<Node>) -> Option<Dim> {
+        while self.peek().is_some_and(|c| c == ' ' || c == '\t') {
+            self.at += 1;
+        }
+        if self.peek() != Some('[') {
+            return None;
+        }
+        let start = self.at;
+        self.at += 1;
+        let from = self.at;
+        let mut closed = false;
         while let Some(c) = self.peek() {
             self.at += 1;
-            if c == close {
+            if c == ']' {
+                closed = true;
                 break;
+            }
+        }
+        let end = if closed { self.at - 1 } else { self.at };
+        let raw: String = self.chars[from..end].iter().collect();
+        match Dim::parse(&raw) {
+            Ok(dim) => Some(dim),
+            Err(reason) => {
+                let message = t!(
+                    "preview-math-dimension-invalid",
+                    raw = raw.as_str(),
+                    reason = reason.as_str(),
+                    position = start
+                );
+                nodes.push(Node::Error(message));
+                None
             }
         }
     }
@@ -679,7 +788,7 @@ impl Parser {
                 .filter(|c| matches!(c, 'l' | 'c' | 'r'))
                 .collect();
         }
-        let rows = self.rows();
+        let (rows, row_extra) = self.rows();
         let (left, right) = match name {
             "pmatrix" => ("(", ")"),
             "bmatrix" => ("[", "]"),
@@ -703,6 +812,7 @@ impl Parser {
         }
         Node::Grid(Grid {
             rows,
+            row_extra,
             align,
             left: left.into(),
             right: right.into(),
