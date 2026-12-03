@@ -74,6 +74,7 @@ impl Loaded {
 }
 
 /// La fuente con la que se dibuja un texto, y cómo se dibuja.
+#[derive(Clone)]
 pub(crate) struct FaceUse {
     /// La fuente.
     pub loaded: Arc<Loaded>,
@@ -152,30 +153,54 @@ impl Resolver {
         crate::shape::shape(&mut self.shaper, font, text)
     }
 
-    /// Devuelve la fuente con la que se dibuja el texto de `kind`, con el peso `weight` y la
-    /// inclinación `italic`.
-    pub(crate) fn face(
+    /// Devuelve las fuentes con las que se dibuja el texto de `kind`, en el orden en que las
+    /// prueba la pantalla: la del texto, las que la siguen en su pila y las de la interfaz y del
+    /// terminal.
+    ///
+    /// Un carácter que la primera fuente no tiene sale de la siguiente, como en la pantalla: así
+    /// el PDF y la vista previa enseñan el mismo glifo. Las fuentes genéricas («sans-serif») van
+    /// detrás de las concretas del mismo grupo: cada sistema las resuelve distinto y conviene
+    /// probar primero las que el usuario eligió.
+    pub(crate) fn chain(
         &mut self,
         fonts: &FontSet,
         kind: FontKind,
         weight: u16,
         italic: bool,
-    ) -> Option<FaceUse> {
-        for spec in self.specs(fonts, kind) {
-            let Some(loaded) = self.load_spec(&spec, weight, italic) else {
-                continue;
+    ) -> Vec<FaceUse> {
+        let mut out: Vec<FaceUse> = Vec::new();
+        let push = |resolver: &mut Resolver, spec: &FontSpec, out: &mut Vec<FaceUse>| {
+            let Some(loaded) = resolver.load_spec(spec, weight, italic) else {
+                return;
             };
-            // La familia no tiene la negrita o la cursiva pedidas: se simulan.
-            let missing = f32::from(weight.saturating_sub(loaded.weight)) / 300.0;
-            let bold = missing * (1.0 / 24.0);
-            let faux_italic = italic && !loaded.italic;
-            return Some(FaceUse {
-                loaded,
-                bold,
-                faux_italic,
-            });
+            if out.iter().any(|face| Arc::ptr_eq(&face.loaded, &loaded)) {
+                return;
+            }
+            out.push(resolver.face_use(loaded, weight, italic));
+        };
+        for group in [self.specs(fonts, kind), self.after(fonts, kind)] {
+            // Las fuentes concretas del grupo van primero; las genéricas, detrás.
+            for generic in [false, true] {
+                for spec in group.iter().filter(|spec| matches!(spec, FontSpec::Generic(_)) == generic)
+                {
+                    push(self, spec, &mut out);
+                }
+            }
         }
-        None
+        out
+    }
+
+    /// La fuente con la que se dibuja, con la negrita y la cursiva que la fuente no tiene.
+    fn face_use(&self, loaded: Arc<Loaded>, weight: u16, italic: bool) -> FaceUse {
+        // La familia no tiene la negrita o la cursiva pedidas: se simulan.
+        let missing = f32::from(weight.saturating_sub(loaded.weight)) / 300.0;
+        let bold = missing * (1.0 / 24.0);
+        let faux_italic = italic && !loaded.italic;
+        FaceUse {
+            loaded,
+            bold,
+            faux_italic,
+        }
     }
 
     /// Devuelve la fuente de respaldo del carácter `c`: la fuente del sistema que lo tiene y la
@@ -221,6 +246,36 @@ impl Resolver {
                 }
             }
             _ => ui(),
+        }
+    }
+
+    /// Las fuentes que van después de las del texto `kind`: las de la interfaz y las del terminal.
+    ///
+    /// La pantalla prueba las suyas primero y, si no tienen el carácter, las de la interfaz; el
+    /// export hace lo mismo para que el glifo salga del mismo sitio.
+    fn after(&self, fonts: &FontSet, kind: FontKind) -> Vec<FontSpec> {
+        let ui = || {
+            if fonts.ui.is_empty() {
+                vec![FontSpec::Generic(GenericFamily::SansSerif)]
+            } else {
+                fonts.ui.clone()
+            }
+        };
+        let mono = || {
+            if fonts.mono.is_empty() {
+                vec![FontSpec::Generic(GenericFamily::Monospace)]
+            } else {
+                fonts.mono.clone()
+            }
+        };
+        match kind {
+            FontKind::Ui => mono(),
+            FontKind::Mono => ui(),
+            _ => {
+                let mut out = ui();
+                out.extend(mono());
+                out
+            }
         }
     }
 
@@ -462,6 +517,8 @@ fn score(face: &FaceInfo, weight: u16, italic: bool) -> i32 {
 }
 
 /// Qué tan encaja la fuente como respaldo: menor es mejor.
+///
+/// Se prefieren las verticales: la pantalla usa la fuente normal de la familia, no la inclinada.
 fn fallback_score(face: &FaceInfo) -> i32 {
     let name = face
         .families
@@ -482,6 +539,9 @@ fn fallback_score(face: &FaceInfo) -> i32 {
     }
     if name.contains("noto sans") || name.contains("dejavu sans") {
         score -= 50;
+    }
+    if face.style != Style::Normal {
+        score += 100;
     }
     score + i32::from(face.weight.0) / 100
 }

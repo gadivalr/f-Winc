@@ -289,7 +289,10 @@ fn text(
     if size <= 0.0 {
         return;
     }
-    let Some(face) = resolver.face(&options.fonts, font.kind, font.weight.0, font.italic) else {
+    // Las fuentes del texto, en el orden en que las prueba la pantalla: la principal y las que
+    // la siguen (las de la pila, las de la interfaz y las del terminal).
+    let chain = resolver.chain(&options.fonts, font.kind, font.weight.0, font.italic);
+    let Some(face) = chain.first().cloned() else {
         return;
     };
     let text: &str = text;
@@ -326,7 +329,7 @@ fn text(
         geometry.x(*x),
         geometry.y(*baseline)
     );
-    let pieces = pieces(&face, resolver, text, advances, size, geometry);
+    let pieces = pieces(&face, &chain, resolver, text, advances, size, geometry);
     show(&pieces, text, size, resources, out);
     out.push_str("ET\nQ\n");
 }
@@ -351,6 +354,7 @@ struct Piece {
 /// repartido entre ellos para que no se encimen.
 fn pieces(
     face: &FaceUse,
+    chain: &[FaceUse],
     resolver: &mut Resolver,
     text: &str,
     advances: Option<&[f32]>,
@@ -364,15 +368,23 @@ fn pieces(
         .map(|(at, _)| at)
         .chain(std::iter::once(text.len()))
         .collect();
-    // La fuente de cada carácter: la del texto o, si no lo tiene, la de respaldo.
+    // La fuente de cada carácter: la del texto o, si no lo tiene, la siguiente de la cadena (como
+    // en la pantalla) y, si ninguna lo tiene, la de respaldo del sistema.
     let mut fonts: Vec<Arc<Loaded>> = Vec::with_capacity(chars.len());
     for &c in &chars {
         let loaded = match face.loaded.glyph(c) {
             Some(_) => face.loaded.clone(),
-            None => match resolver.fallback(c) {
-                Some(fallback) if fallback.glyph(c).is_some() => fallback,
-                _ => face.loaded.clone(),
-            },
+            None => chain
+                .iter()
+                .skip(1)
+                .find(|other| other.loaded.glyph(c).is_some())
+                .map(|other| other.loaded.clone())
+                .or_else(|| {
+                    resolver
+                        .fallback(c)
+                        .filter(|fallback| fallback.glyph(c).is_some())
+                })
+                .unwrap_or_else(|| face.loaded.clone()),
         };
         fonts.push(loaded);
     }
@@ -997,7 +1009,15 @@ mod tests {
         let mut resolver = Resolver::new();
         let geometry = geometry();
         // La maqueta agrupa la «f» con la «i»: el ancho del grupo va en la «f».
-        let pieces = pieces(&face, &mut resolver, "fi", Some(&[7.0, 0.0]), 12.0, &geometry);
+        let pieces = pieces(
+            &face,
+            std::slice::from_ref(&face),
+            &mut resolver,
+            "fi",
+            Some(&[7.0, 0.0]),
+            12.0,
+            &geometry,
+        );
         assert_eq!(pieces.len(), 1, "la ligadura debería ser un solo glifo");
         assert_eq!(&"fi"[pieces[0].text.clone()], "fi");
         assert_ne!(
@@ -1020,7 +1040,15 @@ mod tests {
         };
         let mut resolver = Resolver::new();
         let geometry = geometry();
-        let pieces = pieces(&face, &mut resolver, "fi", Some(&[3.0, 3.0]), 12.0, &geometry);
+        let pieces = pieces(
+            &face,
+            std::slice::from_ref(&face),
+            &mut resolver,
+            "fi",
+            Some(&[3.0, 3.0]),
+            12.0,
+            &geometry,
+        );
         assert_eq!(pieces.len(), 2);
         assert_eq!(&"fi"[pieces[0].text.clone()], "f");
         assert_eq!(&"fi"[pieces[1].text.clone()], "i");
