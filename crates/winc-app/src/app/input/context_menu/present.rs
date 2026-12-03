@@ -457,6 +457,7 @@ impl App {
                 .map(|i| MenuEntry::Item(MenuCommand::RightClick(i), true))
                 .collect(),
             &MenuTarget::Font(setting) => font_menu(setting, self.font_value(setting).as_deref()),
+            &MenuTarget::PdfFont(_) => pdf_font_menu(),
             &MenuTarget::LspServer(id) => self.lsp_server_menu(id),
             MenuTarget::AddLspLanguage => self.lsp_language_menu(),
             &MenuTarget::Tool(task, id) => {

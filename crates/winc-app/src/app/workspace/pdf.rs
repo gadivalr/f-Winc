@@ -31,6 +31,18 @@ impl App {
         self.open_pdf_export_dialog(id);
     }
 
+    /// 在导出对话框中选了字体：`name` 为 `None` 时用预览的字体（输入框清空）。
+    pub(in crate::app) fn pdf_choose_font(&mut self, kind: PdfFont, name: Option<&str>) {
+        let Some(dialog) = &mut self.overlays.form_dialog else {
+            return;
+        };
+        let Some(field) = dialog.pdf_fields.get_mut(kind.field()) else {
+            return;
+        };
+        field.set_text(name.unwrap_or_default());
+        self.request_redraw();
+    }
+
     /// 把文档 `id` 导出为 PDF：问保存到哪儿，再在后台导出。
     pub(in crate::app) fn export_pdf(&mut self, id: DocumentId) {
         self.pick(Pick::ExportPdf(id));
@@ -38,9 +50,10 @@ impl App {
 
     /// 把导出对话框里的值写进配置（并保存），供这次和以后的导出使用。
     ///
-    /// `values` 按对话框从上到下的顺序：纸张、字体、字号、上、下、左、右留白。字号是点，留白是
-    /// 毫米。写错的数字沿用原值，纸张认不出来时沿用原来的设置。
-    pub(in crate::app) fn apply_pdf_options(&mut self, values: &[String]) {
+    /// `values` 按对话框从上到下的顺序：纸张、正文字体、公式字体、字号、上、下、左、右留白。
+    /// 字号是点，留白是毫米。写错的数字沿用原值，纸张认不出来时沿用原来的设置。
+    /// `editor_styles` 是「用编辑区的样式」勾选项：勾上时配色与屏幕一致，不勾时是白底黑字。
+    pub(in crate::app) fn apply_pdf_options(&mut self, values: &[String], editor_styles: bool) {
         let at = |i: usize| values.get(i).map_or("", String::as_str).trim();
         let number = |i: usize, fallback: f32| -> f32 {
             at(i).parse().unwrap_or(fallback)
@@ -48,14 +61,14 @@ impl App {
         let body = crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE;
         let current = &self.config;
         let font_size = clamp(
-            number(2, current.pdf_font_size.unwrap_or(body)),
+            number(3, current.pdf_font_size.unwrap_or(body)),
             winc_config::Config::PDF_FONT_SIZE_RANGE,
         );
         let margins = [
-            number(3, current.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
-            number(4, current.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
-            number(5, current.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
-            number(6, current.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(4, current.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(5, current.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(6, current.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(7, current.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
         ]
         .map(|v| clamp(v, winc_config::Config::PDF_MARGIN_RANGE));
         let config = &mut self.config;
@@ -67,6 +80,12 @@ impl App {
         } else {
             config.pdf_font = None;
         }
+        if !at(2).is_empty() {
+            config.pdf_math_font = Some(at(2).to_owned());
+        } else {
+            config.pdf_math_font = None;
+        }
+        config.pdf_editor_styles = Some(editor_styles);
         config.pdf_font_size = Some(font_size);
         config.pdf_margin_top = Some(margins[0]);
         config.pdf_margin_bottom = Some(margins[1]);
@@ -118,22 +137,22 @@ impl App {
     }
 
     /// 导出用的参数：与预览用同一套字体和配色，再套上 PDF 的纸张和留白设置。
-    fn pdf_options(&self) -> Options {
+    pub(in crate::app) fn pdf_options(&self) -> Options {
         let palette = std::sync::Arc::clone(&self.palette);
         let config = &self.config;
         // 字号：设置里是点，预览里是像素（1 像素 = 0,75 点）。
         let body_size = config
             .pdf_font_size
             .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE);
-        // PDF 可以单独指定字体；没指定时用预览的正文和公式字体。
-        let fonts = match &config.pdf_font {
-            Some(font) => {
-                let mut copy = config.clone();
-                copy.markdown_font = Some(font.clone());
-                font_set(&copy)
-            }
-            None => font_set(config),
-        };
+        // PDF 可以单独指定正文和公式的字体；没指定时用预览的字体。
+        let mut copy = config.clone();
+        if let Some(font) = &config.pdf_font {
+            copy.markdown_font = Some(font.clone());
+        }
+        if let Some(font) = &config.pdf_math_font {
+            copy.markdown_math_font = Some(font.clone());
+        }
+        let fonts = font_set(&copy);
         let margin = |value: Option<f32>| {
             winc_pdf::mm_to_pt(value.unwrap_or(DEFAULT_MARGIN_MM))
         };
@@ -150,13 +169,10 @@ impl App {
             margin_left: margin(config.pdf_margin_left),
             margin_right: margin(config.pdf_margin_right),
         };
-        Options {
-            body_size,
-            fonts,
-            prose: PROSE_FONT,
-            // 没配置公式字体时用渲染层的系统数学字体，与预览一致。
-            math: math_font_kind(config),
-            theme: Theme {
+        // 「用编辑区的样式」时配色与屏幕上一致；否则是白底黑字的经典样式。
+        let editor_styles = config.pdf_editor_styles.unwrap_or(true);
+        let theme = if editor_styles {
+            Theme {
                 text: palette.text,
                 muted: palette.text_muted,
                 accent: palette.accent,
@@ -164,15 +180,50 @@ impl App {
                 background: palette.editor_bg,
                 surface: palette.editor_bg,
                 dark: palette.dark,
-            },
+            }
+        } else {
+            Theme::classic()
+        };
+        let syntax: Box<dyn Fn(winc_syntax::TokenKind) -> cpui_render::Color + Send> =
+            if editor_styles {
+                Box::new(move |kind| palette.token(kind))
+            } else {
+                Box::new(winc_pdf::classic_syntax)
+            };
+        Options {
+            body_size,
+            fonts,
+            prose: PROSE_FONT,
+            // 没配置公式字体时用渲染层的系统数学字体，与预览一致。
+            math: math_font_kind(&copy),
+            theme,
             page,
-            syntax: Box::new(move |kind| palette.token(kind)),
+            syntax,
         }
     }
 }
 
 /// 导出 PDF 时默认的留白（毫米）。
 const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
+
+/// 导出 PDF 时要选的字体：正文还是公式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PdfFont {
+    /// 正文的字体。
+    Text,
+    /// 公式的字体。
+    Math,
+}
+
+impl PdfFont {
+    /// 导出对话框中这个字体所在的输入框（从上到下数）。
+    pub(crate) fn field(self) -> usize {
+        match self {
+            PdfFont::Text => 1,
+            PdfFont::Math => 2,
+        }
+    }
+}
 
 /// 把 `value` 限在设置允许的范围内。
 fn clamp(value: f32, range: std::ops::RangeInclusive<f32>) -> f32 {

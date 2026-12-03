@@ -510,6 +510,8 @@ fn round_trips_through_json() {
         markdown_math_font: Some("Excalifont".to_string()),
         markdown_size: Some(14.0),
         pdf_font: Some("Patrick Hand".to_string()),
+        pdf_math_font: Some("Excalifont".to_string()),
+        pdf_editor_styles: Some(false),
         pdf_font_size: Some(12.0),
         pdf_page_size: Some(PdfPageSize::A5),
         pdf_margin_top: Some(15.0),

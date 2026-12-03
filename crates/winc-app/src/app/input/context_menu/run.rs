@@ -470,6 +470,15 @@ impl App {
                 }
                 _ => {}
             },
+            MenuTarget::PdfFont(kind) => match command {
+                MenuCommand::PdfFontDefault => self.pdf_choose_font(kind, None),
+                MenuCommand::PdfFont(i) => {
+                    if let Some(family) = cpui_render::installed_fonts().get(i) {
+                        self.pdf_choose_font(kind, Some(&family.name));
+                    }
+                }
+                _ => {}
+            },
             MenuTarget::Tool(task, id) => {
                 self.settings_choose_tool(tool_setting(task, id), command)
             }

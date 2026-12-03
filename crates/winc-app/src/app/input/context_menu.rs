@@ -374,6 +374,11 @@ pub enum MenuCommand {
     Font(usize),
     /// 设置中字体菜单「后备字体」中的一项，参数同 [`MenuCommand::Font`]：加入或移出字体列表。
     FallbackFont(usize),
+    /// 导出 PDF 对话框中字体菜单的「与预览相同」。
+    PdfFontDefault,
+    /// 导出 PDF 对话框中字体菜单的一项，参数为 [`cpui_render::installed_fonts`] 中的序号（从 0
+    /// 起）；用的是正文还是公式的字体由菜单的目标决定。
+    PdfFont(usize),
     /// 设置中某种语言的格式化（修复）工具：自动选择。
     ToolAuto,
     /// 设置中某种语言的格式化（修复）工具：预设，参数为 `PRESETS` 中的序号（从 0 起）。
@@ -976,6 +981,10 @@ impl MenuCommand {
             MenuCommand::Font(i) | MenuCommand::FallbackFont(i) => cpui_render::installed_fonts()
                 .get(i)
                 .map_or("", |family| family.name.as_str()),
+            MenuCommand::PdfFontDefault => t!("pdf-export-font-default"),
+            MenuCommand::PdfFont(i) => cpui_render::installed_fonts()
+                .get(i)
+                .map_or("", |family| family.name.as_str()),
             MenuCommand::NewWindow => t!("cmd-new-window"),
             MenuCommand::BackgroundChoose => t!("settings-background-choose"),
             MenuCommand::BackgroundNone => t!("settings-background-none"),
@@ -1280,6 +1289,8 @@ pub enum MenuTarget {
     RightClick,
     /// 设置中字体一行的下拉按钮。
     Font(Setting),
+    /// 导出 PDF 对话框中的字体：正文还是公式。
+    PdfFont(crate::app::workspace::pdf::PdfFont),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
     Tool(Task, &'static str),
     /// 设置的语言服务器页中一种语言（语言 id）的服务器。

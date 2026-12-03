@@ -579,6 +579,8 @@ const PDF: &[Field] = &[
         write: |config| config.pdf_page_size.map(|size| Json::String(size.value().into())),
     },
     string_field!("font", pdf_font),
+    string_field!("mathFont", pdf_math_font),
+    bool_field!("editorStyles", pdf_editor_styles),
     Field {
         key: "fontSize",
         read: |config, value, name, problems| {

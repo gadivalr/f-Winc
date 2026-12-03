@@ -425,6 +425,7 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
         return;
     };
     let (hover, focus, plan) = (dialog.hover, dialog.focus, app.form_plan(dialog));
+    let editor_styles = dialog.pdf_editor_styles;
     let card = layout.card;
     frame.rounded(card, RADIUS_CARD, p.editor_bg);
 
@@ -446,6 +447,7 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
     for (i, label) in [
         t!("pdf-export-page-size"),
         t!("pdf-export-font"),
+        t!("pdf-export-math-font"),
         t!("pdf-export-font-size"),
         t!("pdf-export-margin-top"),
         t!("pdf-export-margin-bottom"),
@@ -468,12 +470,33 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
             *rect,
             DialogPart::PdfField(i),
             &plan,
-            if i == 1 { t!("pdf-export-font-placeholder") } else { "" },
+            if i == 1 || i == 2 {
+                t!("pdf-export-font-placeholder")
+            } else {
+                ""
+            },
         );
         if i == 0 {
             // 纸张右边一对小箭头，提示可以用方向键切换。
             icons::fold_files(frame, (rect.right() - 10.0, center(*rect).1), false, p.text_dim, card);
         }
+        // 字体输入框右端的按钮：列出已安装的字体。
+        if let Some(button) = layout.pdf_font_button(i) {
+            let on = hover == Some(DialogPart::PdfFontButton(i));
+            if on {
+                frame.rounded(button, RADIUS_ROW, p.hover);
+            }
+            icons::up_down(
+                frame,
+                (button.right() - 10.0, center(button).1),
+                p.text_dim,
+                card,
+            );
+        }
+    }
+    // 「用编辑区的样式」勾选项：不勾时是白底黑字的经典样式。
+    if let Some(&(_, row)) = layout.options.first() {
+        draw_check_option(app, frame, row, t!("pdf-export-editor-styles"), editor_styles);
     }
     draw_action(app, frame, layout.cancel, t!("common-cancel"), false, true, hover);
     draw_action(
@@ -1022,12 +1045,19 @@ fn draw_field(
         focused && part == problem_in && plan.problem.is_some(),
     );
     // 右端有选择按钮的输入框，文字让出按钮的位置。
-    let button = (app.dialog_layout().choose).filter(|_| part == DialogPart::Third);
+    let layout = app.dialog_layout();
+    let button = layout.choose.filter(|_| part == DialogPart::Third);
     let Some(mut dialog) = app.overlays.form_dialog.take() else {
         return;
     };
     let mut area = rect.inset(DIALOG_FIELD_INSET, 0.0);
     if let Some(button) = button {
+        area.w = (button.x - 8.0 - area.x).max(0.0);
+    }
+    // 字体输入框右端有列出字体的按钮，文字也让出位置。
+    if let DialogPart::PdfField(i) = part
+        && let Some(button) = layout.pdf_font_button(i)
+    {
         area.w = (button.x - 8.0 - area.x).max(0.0);
     }
     // 原因只写在一个输入框里（默认第一个），其余输入框留给输入的内容。

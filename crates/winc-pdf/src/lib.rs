@@ -38,7 +38,9 @@ mod page;
 mod shape;
 mod writer;
 
-pub use options::{mm_to_pt, pt_to_px, Options, Orientation, Page, PageSize, Theme, SCALE};
+pub use options::{
+    classic_syntax, mm_to_pt, pt_to_px, Options, Orientation, Page, PageSize, Theme, SCALE,
+};
 
 use std::fmt::Write as _;
 use std::path::Path;

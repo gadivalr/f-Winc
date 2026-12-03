@@ -28,8 +28,8 @@ use crate::layout::{DialogLayout, DialogPart};
 /// 导出 PDF 时默认的留白（毫米）。
 const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
 
-/// 导出 PDF 对话框的输入框个数：纸张、字体、字号、上、下、左、右留白。
-const PDF_FIELD_COUNT: usize = 7;
+/// 导出 PDF 对话框的输入框个数：纸张、正文字体、公式字体、字号、上、下、左、右留白。
+const PDF_FIELD_COUNT: usize = 8;
 
 /// 把数字写成输入框里的文字：整数不写小数点。
 fn format_number(value: f32) -> String {
@@ -181,8 +181,10 @@ pub(crate) struct FormDialog {
     pub confirm_width: Option<f32>,
     /// 主按钮换了字后宽度的过渡：（起始宽度、目标宽度、时钟）。
     pub confirm_motion: Option<(f32, f32, Clock)>,
-    /// 导出 PDF 对话框的输入框，按从上到下的顺序：纸张、字体、字号、栏宽和四边留白。
+    /// 导出 PDF 对话框的输入框，按从上到下的顺序：纸张、正文字体、公式字体、字号和四边留白。
     pub pdf_fields: Vec<TextField>,
+    /// 导出 PDF 时是否用编辑区的配色（白底黑字的经典样式是另一回事）。
+    pub pdf_editor_styles: bool,
     /// 打开对话框前的焦点，关闭以后还回去。
     back: Focus,
 }
@@ -336,26 +338,34 @@ impl App {
         }
     }
 
-    /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、字体、字号和四边留白。
+    /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、正文和公式的字体、字号和四边留白。
     pub(in crate::app) fn open_pdf_export_dialog(&mut self, doc: DocumentId) {
-        let config = &self.config;
-        let values = [
-            config.pdf_page_size.unwrap_or_default().value().to_owned(),
-            config
-                .pdf_font
-                .clone()
-                .or_else(|| config.markdown_font.clone())
-                .unwrap_or_default(),
-            format_number(
+        let (values, editor_styles) = {
+            let config = &self.config;
+            let values = [
+                config.pdf_page_size.unwrap_or_default().value().to_owned(),
                 config
-                    .pdf_font_size
-                    .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE),
-            ),
-            format_number(config.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
-            format_number(config.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
-            format_number(config.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
-            format_number(config.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
-        ];
+                    .pdf_font
+                    .clone()
+                    .or_else(|| config.markdown_font.clone())
+                    .unwrap_or_default(),
+                config
+                    .pdf_math_font
+                    .clone()
+                    .or_else(|| config.markdown_math_font.clone())
+                    .unwrap_or_default(),
+                format_number(
+                    config
+                        .pdf_font_size
+                        .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE),
+                ),
+                format_number(config.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
+                format_number(config.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
+                format_number(config.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
+                format_number(config.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
+            ];
+            (values, config.pdf_editor_styles.unwrap_or(true))
+        };
         self.show_form_dialog(
             FormKind::PdfExport(doc),
             TextField::default(),
@@ -367,6 +377,7 @@ impl App {
                 field.set_text(&text);
                 field
             }).collect();
+            dialog.pdf_editor_styles = editor_styles;
         }
     }
 
@@ -426,6 +437,7 @@ impl App {
             confirm_width: None,
             confirm_motion: None,
             pdf_fields: Vec::new(),
+            pdf_editor_styles: true,
             back,
         });
         self.focus = Focus::Dialog;
@@ -776,8 +788,9 @@ impl App {
                 .iter()
                 .map(|field| field.text().to_owned())
                 .collect();
+            let editor_styles = dialog.pdf_editor_styles;
             self.close_form_dialog();
-            self.apply_pdf_options(&values);
+            self.apply_pdf_options(&values, editor_styles);
             self.export_pdf(doc);
             return;
         }
@@ -916,6 +929,7 @@ impl App {
             let mut order: Vec<DialogPart> = (0..dialog.pdf_fields.len())
                 .map(DialogPart::PdfField)
                 .collect();
+            order.push(DialogPart::PdfStyles);
             order.push(DialogPart::Cancel);
             if plan.enabled {
                 order.push(DialogPart::Confirm);
@@ -1123,6 +1137,25 @@ impl App {
                     self.open_context_menu(MenuTarget::FormRemote, menu_below(base));
                 } else {
                     self.open_branch_picker(crate::app::GitAnchor::FormBase);
+                }
+            }
+            // 字体输入框右端的按钮：列出已安装的字体。
+            DialogPart::PdfFontButton(field) => {
+                use crate::app::input::context_menu::{MenuTarget, menu_below};
+                let kind = match field {
+                    1 => crate::app::workspace::pdf::PdfFont::Text,
+                    2 => crate::app::workspace::pdf::PdfFont::Math,
+                    _ => return,
+                };
+                let Some(rect) = self.dialog_layout().pdf_font_button(field) else {
+                    return;
+                };
+                self.open_context_menu(MenuTarget::PdfFont(kind), menu_below(rect));
+            }
+            // 「用编辑区的样式」勾选项。
+            DialogPart::PdfStyles => {
+                if let Some(dialog) = &mut self.overlays.form_dialog {
+                    dialog.pdf_editor_styles = !dialog.pdf_editor_styles;
                 }
             }
             DialogPart::Change if connecting => self.pick(crate::app::Pick::KeyFile),

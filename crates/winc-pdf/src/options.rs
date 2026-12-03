@@ -110,6 +110,44 @@ pub struct Theme {
     pub dark: bool,
 }
 
+impl Theme {
+    /// El tema clásico: papel blanco, texto negro y el código sobre un gris muy claro.
+    ///
+    /// No depende de la paleta de la ventana: el PDF se ve igual con el tema claro y con el
+    /// oscuro.
+    pub fn classic() -> Theme {
+        Theme {
+            text: Color::hex(0x000000),
+            muted: Color::hex(0x595959),
+            accent: Color::hex(0x0563c1),
+            on_accent: Color::hex(0xffffff),
+            background: Color::hex(0xffffff),
+            surface: Color::hex(0xf5f5f5),
+            dark: false,
+        }
+    }
+}
+
+/// Los colores del resaltado de sintaxis del tema clásico: pensados para papel blanco.
+///
+/// Los mismos que usa el tema claro de la ventana, para que el código se lea en los dos casos.
+pub fn classic_syntax(kind: TokenKind) -> Color {
+    match kind {
+        TokenKind::Text => Color::hex(0x000000),
+        TokenKind::Keyword | TokenKind::Tag | TokenKind::Strong => Color::hex(0x0000ff),
+        TokenKind::Builtin | TokenKind::Type | TokenKind::Emphasis => Color::hex(0x267f99),
+        TokenKind::String | TokenKind::Inserted => Color::hex(0xa31515),
+        TokenKind::Number | TokenKind::Escape => Color::hex(0x098658),
+        TokenKind::Comment => Color::hex(0x008000),
+        TokenKind::Function | TokenKind::Link => Color::hex(0x795e26),
+        TokenKind::Decorator | TokenKind::Heading => Color::hex(0xaf00db),
+        TokenKind::Property | TokenKind::Variable | TokenKind::Attribute => Color::hex(0x001080),
+        TokenKind::Deleted => Color::hex(0xcd3131),
+        TokenKind::Warning => Color::hex(0xbf8803),
+        TokenKind::Separator => Color::hex(0x6a737d),
+    }
+}
+
 /// Los parámetros de la exportación.
 ///
 /// Los tamaños van en puntos (1/72 de pulgada), la medida del PDF: el ancho de la columna sale de

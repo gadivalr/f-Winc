@@ -68,6 +68,10 @@ pub enum DialogPart {
     Checkout,
     /// 导出 PDF 对话框中的第 `i` 个输入框（从上到下）。
     PdfField(usize),
+    /// 导出 PDF 对话框中第 `i` 个字体输入框右端的按钮：列出已安装的字体。
+    PdfFontButton(usize),
+    /// 导出 PDF 对话框中的「用编辑区的样式」勾选项。
+    PdfStyles,
 }
 
 /// 新建工作树对话框的整套几何；绘制、悬停和点击都从这里取位置。
@@ -321,6 +325,8 @@ impl DialogLayout {
     /// 计算导出 PDF 对话框的几何：`inputs` 是输入框的个数（从上到下）。
     ///
     /// 版式与询问对话框相同：左边一窄列右对齐的名称，右边输入框，卡片底部「取消」「导出」。
+    /// 输入框下面有「用编辑区的样式」勾选项；第 1、2 个输入框（正文和公式的字体）右端各有一个
+    /// 按钮，列出已安装的字体。
     pub fn pdf_export(window: Rect, inputs: usize) -> Self {
         let w = QUESTION_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
         let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
@@ -342,7 +348,11 @@ impl DialogLayout {
             fields.push(Rect::new(cx, y, cw, DIALOG_FIELD_H));
             y += DIALOG_FIELD_H + DIALOG_GAP;
         }
-        y += 6.0;
+        // 勾选项在输入框下面，勾选框的左边与输入框的左边对齐。
+        y += 2.0;
+        let option = Rect::new(cx, y, cw, DIALOG_FIELD_H);
+        y = option.bottom();
+        y += 16.0;
         let confirm = Rect::new(
             x + inner - DIALOG_BUTTON_W,
             y,
@@ -368,10 +378,27 @@ impl DialogLayout {
             header: at(header),
             close: at(close),
             labels: labels.into_iter().map(at).collect(),
+            options: vec![(DialogPart::PdfStyles, at(option))],
             cancel: at(cancel),
             confirm: at(confirm),
             ..DialogLayout::default()
         }
+    }
+
+    /// 导出 PDF 对话框中第 `field` 个字体输入框右端的按钮：列出已安装的字体。
+    ///
+    /// 只有正文（第 1 个）和公式（第 2 个）的字体有按钮；没有这个输入框时返回 `None`。
+    pub fn pdf_font_button(&self, field: usize) -> Option<Rect> {
+        if !PDF_FONT_FIELDS.contains(&field) {
+            return None;
+        }
+        let rect = self.pdf_fields.get(field)?;
+        Some(Rect::new(
+            rect.right() - PDF_FONT_BUTTON_W,
+            rect.y,
+            PDF_FONT_BUTTON_W,
+            rect.h,
+        ))
     }
 
     /// 计算交互式变基对话框的几何：`rows` 是提交数，`warning` 表示有已推送的提交。
@@ -551,8 +578,16 @@ impl DialogLayout {
             (self.third, DialogPart::Third),
             (self.base, DialogPart::Base),
         ];
+        // 字体输入框右端的按钮叠在输入框里面，先匹配这一项。
+        let buttons: Vec<(Rect, DialogPart)> = PDF_FONT_FIELDS
+            .iter()
+            .filter_map(|&field| {
+                self.pdf_font_button(field)
+                    .map(|rect| (rect, DialogPart::PdfFontButton(field)))
+            })
+            .collect();
         // 选择按钮叠在输入框里面，先匹配这一项。
-        (change.into_iter().chain(parts))
+        (change.into_iter().chain(buttons).chain(parts))
             .chain(
                 self.pdf_fields
                     .iter()
@@ -564,3 +599,9 @@ impl DialogLayout {
             .map(|(_, part)| part)
     }
 }
+
+/// 导出 PDF 对话框中字体输入框的位置（从上到下数）：正文和公式。
+const PDF_FONT_FIELDS: [usize; 2] = [1, 2];
+
+/// 导出 PDF 对话框中字体输入框右端按钮的宽度。
+const PDF_FONT_BUTTON_W: f32 = 26.0;

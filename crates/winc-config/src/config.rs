@@ -196,6 +196,10 @@ pub struct Config {
     pub markdown_drag: Option<bool>,
     /// 导出 PDF 时正文的字体；未设置时用 Markdown 预览的字体。
     pub pdf_font: Option<String>,
+    /// 导出 PDF 时公式的字体；未设置时用 Markdown 预览的公式字体。
+    pub pdf_math_font: Option<String>,
+    /// 导出 PDF 时是否用编辑区的配色，默认为是；不用时是白底黑字的经典样式。
+    pub pdf_editor_styles: Option<bool>,
     /// 导出 PDF 时正文的字号（点）；未设置时用 Markdown 预览的字号。
     pub pdf_font_size: Option<f32>,
     /// 导出 PDF 的纸张大小。
