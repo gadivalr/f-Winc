@@ -16,8 +16,6 @@ const LINE_HEIGHT_DIVISIONS: f32 = 10.0;
 
 /// 设置页中等待模型响应的时间每次调整的量（秒）：取自调参，逐秒调整过细。
 const AI_TIMEOUT_STEP: u64 = 10;
-/// 设置页中导出 PDF 的正文栏宽每次调整的量（逻辑像素）。
-const PDF_WIDTH_STEP: f32 = 40.0;
 
 /// 把 `value` 加 1（`up` 为 `true`）或减 1，结果限制在 `range` 之内。
 pub(super) fn step(value: f32, up: bool, range: RangeInclusive<f32>) -> f32 {
@@ -103,12 +101,6 @@ impl App {
                 crate::app::preview::markdown::laid::body_size(self),
                 Config::EDITOR_SIZE_RANGE,
             ),
-            Setting::PdfContentWidth => (
-                self.config
-                    .pdf_content_width
-                    .unwrap_or(crate::app::preview::markdown::laid::MAX_WIDTH),
-                Config::PDF_WIDTH_RANGE,
-            ),
             Setting::TabWidth => (
                 self.config.tab_width.unwrap_or(self.editor.tab_width) as f32,
                 Config::TAB_WIDTH_RANGE,
@@ -189,15 +181,6 @@ impl App {
                 let next = step(body_size(self), up, Config::EDITOR_SIZE_RANGE);
                 self.config.markdown_size = (next != scaled_body_size(self)).then_some(next);
                 self.request_redraw();
-            }
-            Setting::PdfContentWidth => {
-                let current = self
-                    .config
-                    .pdf_content_width
-                    .unwrap_or(crate::app::preview::markdown::laid::MAX_WIDTH);
-                let next = current + if up { PDF_WIDTH_STEP } else { -PDF_WIDTH_STEP };
-                self.config.pdf_content_width =
-                    Some(next.clamp(*Config::PDF_WIDTH_RANGE.start(), *Config::PDF_WIDTH_RANGE.end()));
             }
             Setting::TabWidth => {
                 let current = self.config.tab_width.unwrap_or(self.editor.tab_width);

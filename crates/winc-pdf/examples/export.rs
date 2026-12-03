@@ -28,8 +28,7 @@ fn main() {
     )]));
 
     let options = Options {
-        width: 720.0,
-        body_size: 16.0,
+        body_size: 12.0,
         fonts,
         prose: cpui_render::FontKind::Custom(1),
         math: cpui_render::FontKind::Custom(2),

@@ -9,8 +9,7 @@ fn options() -> Options {
     fonts.ui = vec![FontSpec::Generic(cpui_render::GenericFamily::SansSerif)];
     fonts.mono = vec![FontSpec::Generic(cpui_render::GenericFamily::Monospace)];
     Options {
-        width: 720.0,
-        body_size: 16.0,
+        body_size: 12.0,
         fonts,
         prose: cpui_render::FontKind::Ui,
         math: cpui_render::FontKind::Math,

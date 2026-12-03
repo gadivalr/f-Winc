@@ -25,8 +25,11 @@ use crate::app::{App, Focus, Hover, TextField, UserEvent};
 use crate::askpass::Prompt;
 use crate::layout::{DialogLayout, DialogPart};
 
-/// 导出 PDF 对话框的输入框个数：纸张、字体、字号、栏宽、上、下、左、右留白。
-const PDF_FIELD_COUNT: usize = 8;
+/// 导出 PDF 时默认的留白（毫米）。
+const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
+
+/// 导出 PDF 对话框的输入框个数：纸张、字体、字号、上、下、左、右留白。
+const PDF_FIELD_COUNT: usize = 7;
 
 /// 把数字写成输入框里的文字：整数不写小数点。
 fn format_number(value: f32) -> String {
@@ -333,7 +336,7 @@ impl App {
         }
     }
 
-    /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、字体、字号、栏宽和四边留白。
+    /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、字体、字号和四边留白。
     pub(in crate::app) fn open_pdf_export_dialog(&mut self, doc: DocumentId) {
         let config = &self.config;
         let values = [
@@ -346,17 +349,12 @@ impl App {
             format_number(
                 config
                     .pdf_font_size
-                    .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self)),
+                    .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE),
             ),
-            format_number(
-                config
-                    .pdf_content_width
-                    .unwrap_or(crate::app::preview::markdown::laid::MAX_WIDTH),
-            ),
-            format_number(config.pdf_margin_top.unwrap_or(48.0)),
-            format_number(config.pdf_margin_bottom.unwrap_or(48.0)),
-            format_number(config.pdf_margin_left.unwrap_or(48.0)),
-            format_number(config.pdf_margin_right.unwrap_or(48.0)),
+            format_number(config.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
+            format_number(config.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
+            format_number(config.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
+            format_number(config.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
         ];
         self.show_form_dialog(
             FormKind::PdfExport(doc),

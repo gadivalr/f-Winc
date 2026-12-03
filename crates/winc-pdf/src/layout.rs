@@ -13,7 +13,8 @@ use winc_preview::image::Picture;
 use winc_preview::markdown::{Block as MdBlock, Markdown};
 use winc_typeset::{Colors, Cx, Env, ImageSlot, Item, Memo, Out, margins};
 
-use crate::options::Options;
+use crate::content::column_width;
+use crate::options::{Options, pt_to_px};
 
 /// Un bloque maquetado: su posición en el documento y lo que hay que dibujar.
 pub(crate) struct Block {
@@ -74,7 +75,7 @@ fn typeset(
     images: &HashMap<PathBuf, ImageSlot>,
 ) -> Result<Typeset, String> {
     let mut renderer = Renderer::offscreen_with(
-        options.width,
+        column_width(options.page),
         100.0,
         1.0,
         options.theme.background,
@@ -86,13 +87,16 @@ fn typeset(
     let toggled = HashSet::new();
     let mut blocks = Vec::new();
     let mut wanted = Vec::new();
+    // La maqueta cuenta en píxeles lógicos; el tamaño del texto viene en puntos.
+    let width = column_width(options.page);
+    let body = pt_to_px(options.body_size);
     renderer.draw(|frame| {
         let theme = options.theme;
         let syntax = &options.syntax;
         let token = |kind| syntax(kind);
         let mut cx = Cx {
             frame,
-            base: options.body_size,
+            base: body,
             prose: options.prose,
             math_font: options.math,
             token: &token,
@@ -131,7 +135,7 @@ fn typeset(
             } else {
                 0
             };
-            let (margin_top, margin_bottom) = margins(block, options.body_size, false);
+            let (margin_top, margin_bottom) = margins(block, body, false);
             if let Some(below) = below {
                 y += below.max(margin_top);
             }
@@ -143,7 +147,7 @@ fn typeset(
             cx.cell = None;
             cx.preedit = false;
             let mut out = Out::default();
-            let flow = cx.block(block, 0.0, 0.0, options.width, env, &mut out);
+            let flow = cx.block(block, 0.0, 0.0, width, env, &mut out);
             blocks.push(Block {
                 top: y,
                 height: flow.height,

@@ -37,7 +37,6 @@ settings-group-auto-pair = 自动配对
 settings-group-new-files = 新建文件
 settings-group-sidebar = 侧栏
 settings-group-preview = 预览
-settings-group-pdf = PDF 导出
 settings-group-writing = 写作
 settings-group-latex = LaTeX
 settings-group-shell = Shell

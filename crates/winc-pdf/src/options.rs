@@ -111,10 +111,11 @@ pub struct Theme {
 }
 
 /// Los parámetros de la exportación.
+///
+/// Los tamaños van en puntos (1/72 de pulgada), la medida del PDF: el ancho de la columna sale de
+/// los márgenes de la página y el tamaño del texto es el del papel.
 pub struct Options {
-    /// El ancho de la columna de texto, en píxeles lógicos.
-    pub width: f32,
-    /// El tamaño del texto, en píxeles lógicos.
+    /// El tamaño del texto, en puntos.
     pub body_size: f32,
     /// Las fuentes: las mismas que usa la ventana.
     pub fonts: FontSet,
@@ -128,4 +129,17 @@ pub struct Options {
     pub page: Page,
     /// El color de cada clase de marca de sintaxis, para los bloques de código.
     pub syntax: Box<dyn Fn(TokenKind) -> Color + Send>,
+}
+
+/// Los puntos por píxel lógico: el papel es más pequeño que la pantalla.
+pub const SCALE: f32 = 0.75;
+
+/// Convierte milímetros en puntos.
+pub fn mm_to_pt(mm: f32) -> f32 {
+    mm * 72.0 / 25.4
+}
+
+/// Convierte puntos en píxeles lógicos.
+pub fn pt_to_px(pt: f32) -> f32 {
+    pt / SCALE
 }

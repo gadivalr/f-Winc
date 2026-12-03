@@ -563,7 +563,7 @@ const MARKDOWN: &[Field] = &[
     },
 ];
 
-/// `pdf` 一节：导出 PDF 的纸张、字体、栏宽和四边留白。
+/// `pdf` 一节：导出 PDF 的纸张、字体、字号和四边留白。
 const PDF: &[Field] = &[
     Field {
         key: "pageSize",
@@ -585,25 +585,12 @@ const PDF: &[Field] = &[
             config.pdf_font_size = read_number(
                 value,
                 name,
-                Config::EDITOR_SIZE_RANGE,
+                Config::PDF_FONT_SIZE_RANGE,
                 t!("config-label-font-size"),
                 problems,
             );
         },
         write: |config| config.pdf_font_size.map(number),
-    },
-    Field {
-        key: "contentWidth",
-        read: |config, value, name, problems| {
-            config.pdf_content_width = read_number(
-                value,
-                name,
-                Config::PDF_WIDTH_RANGE,
-                t!("config-pdf-content-width"),
-                problems,
-            );
-        },
-        write: |config| config.pdf_content_width.map(number),
     },
     Field {
         key: "marginTop",

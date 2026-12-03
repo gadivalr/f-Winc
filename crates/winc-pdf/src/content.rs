@@ -18,11 +18,9 @@ use winc_typeset::{ImageSlot, Item};
 
 use crate::font::{self, FaceUse, Loaded, Resolver, Used};
 use crate::image::{self, ImageData};
-use crate::options::Options;
+use crate::options::{Options, Page as Sheet, SCALE};
 use crate::page::Page;
 
-/// Los puntos por píxel lógico: 96 dpi.
-pub(crate) const SCALE: f32 = 0.75;
 /// El margen mínimo a los lados de la página, en puntos.
 const MIN_MARGIN: f32 = 18.0;
 /// La inclinación con la que se simula la cursiva, en grados.
@@ -46,28 +44,40 @@ pub(crate) struct Geometry {
     pub scale: f32,
 }
 
+/// Los márgenes de la página, ya limitados para que siempre quede columna: izquierda, derecha,
+/// arriba y abajo, en puntos.
+fn margins(page: Sheet) -> (f32, f32, f32, f32) {
+    (
+        page.margin_left.max(MIN_MARGIN),
+        page.margin_right.max(MIN_MARGIN),
+        page.margin_top.max(0.0),
+        page.margin_bottom.max(0.0),
+    )
+}
+
+/// El ancho de la columna de texto, en píxeles lógicos: lo que queda entre los márgenes.
+///
+/// La columna se adapta al papel: si los márgenes son estrechos, la columna es más ancha, y al
+/// revés. El tamaño del texto no cambia.
+pub(crate) fn column_width(page: Sheet) -> f32 {
+    let (width, _) = page.points();
+    let (left, right, _, _) = margins(page);
+    ((width - left - right).max(MIN_MARGIN) / SCALE).max(1.0)
+}
+
 impl Geometry {
     /// La geometría de la página de `options`.
     pub fn new(options: &Options) -> Geometry {
         let (width, height) = options.page.points();
-        let page = options.page;
-        // Los márgenes no pueden comerse la página: dejan al menos `MIN_MARGIN` a cada lado.
-        let margin_left = page.margin_left.max(MIN_MARGIN);
-        let margin_right = page.margin_right.max(MIN_MARGIN);
-        let margin_top = page.margin_top.max(0.0);
-        let margin_bottom = page.margin_bottom.max(0.0);
-        let usable = (width - margin_left - margin_right).max(MIN_MARGIN);
-        // La columna cabe entre los márgenes; si no, se reduce todo lo mismo.
-        let scale = SCALE.min(usable / options.width.max(1.0));
-        // Dentro de los márgenes, la columna queda centrada.
-        let left = margin_left + (usable - options.width * scale) / 2.0;
+        let (margin_left, _, margin_top, margin_bottom) = margins(options.page);
+        // La columna ocupa todo lo que queda entre los márgenes.
         Geometry {
             width,
             height,
-            left,
+            left: margin_left,
             top: margin_top,
             bottom: margin_bottom,
-            scale,
+            scale: SCALE,
         }
     }
 
@@ -709,5 +719,31 @@ fn check(
         );
         rounded(out, inner, [2.0; 4], geometry);
         out.push_str("f\nQ\n");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::{Orientation, PageSize};
+
+    /// La columna ocupa lo que queda entre los márgenes: con márgenes anchos, la columna es más
+    /// estrecha.
+    #[test]
+    fn la_columna_se_adapta_a_los_margenes() {
+        let page = |left: f32, right: f32| Sheet {
+            size: PageSize::A4,
+            orientation: Orientation::Portrait,
+            margin_top: 0.0,
+            margin_bottom: 0.0,
+            margin_left: left,
+            margin_right: right,
+        };
+        let (width, _) = PageSize::A4.points();
+        let narrow = column_width(page(72.0, 72.0));
+        let wide = column_width(page(18.0, 18.0));
+        assert!((narrow - (width - 144.0) / SCALE).abs() < 0.01);
+        assert!((wide - (width - 36.0) / SCALE).abs() < 0.01);
+        assert!(wide > narrow, "con menos márgenes la columna debería ser más ancha");
     }
 }

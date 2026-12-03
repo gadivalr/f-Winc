@@ -447,7 +447,6 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
         t!("pdf-export-page-size"),
         t!("pdf-export-font"),
         t!("pdf-export-font-size"),
-        t!("pdf-export-content-width"),
         t!("pdf-export-margin-top"),
         t!("pdf-export-margin-bottom"),
         t!("pdf-export-margin-left"),

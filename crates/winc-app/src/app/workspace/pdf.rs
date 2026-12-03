@@ -10,7 +10,6 @@ use winc_pdf::{export, Options, Page, Theme};
 
 use super::*;
 use crate::app::lifecycle::appearance::{font_set, math_font_kind};
-use crate::app::preview::markdown::laid::{MAX_WIDTH, WIDE_WIDTH};
 use crate::theme::PROSE_FONT;
 
 impl App {
@@ -39,31 +38,24 @@ impl App {
 
     /// 把导出对话框里的值写进配置（并保存），供这次和以后的导出使用。
     ///
-    /// `values` 按对话框从上到下的顺序：纸张、字体、字号、栏宽、上、下、左、右留白。写错的
-    /// 数字沿用原值，纸张认不出来时沿用原来的设置。
+    /// `values` 按对话框从上到下的顺序：纸张、字体、字号、上、下、左、右留白。字号是点，留白是
+    /// 毫米。写错的数字沿用原值，纸张认不出来时沿用原来的设置。
     pub(in crate::app) fn apply_pdf_options(&mut self, values: &[String]) {
         let at = |i: usize| values.get(i).map_or("", String::as_str).trim();
         let number = |i: usize, fallback: f32| -> f32 {
             at(i).parse().unwrap_or(fallback)
         };
-        let body = crate::app::preview::markdown::laid::body_size(self);
-        let width = crate::app::preview::markdown::laid::MAX_WIDTH;
+        let body = crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE;
         let current = &self.config;
-        let (font_size, content_width) = (
-            clamp(
-                number(2, current.pdf_font_size.unwrap_or(body)),
-                winc_config::Config::EDITOR_SIZE_RANGE,
-            ),
-            clamp(
-                number(3, current.pdf_content_width.unwrap_or(width)),
-                winc_config::Config::PDF_WIDTH_RANGE,
-            ),
+        let font_size = clamp(
+            number(2, current.pdf_font_size.unwrap_or(body)),
+            winc_config::Config::PDF_FONT_SIZE_RANGE,
         );
         let margins = [
-            number(4, current.pdf_margin_top.unwrap_or(48.0)),
-            number(5, current.pdf_margin_bottom.unwrap_or(48.0)),
-            number(6, current.pdf_margin_left.unwrap_or(48.0)),
-            number(7, current.pdf_margin_right.unwrap_or(48.0)),
+            number(3, current.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(4, current.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(5, current.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
+            number(6, current.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
         ]
         .map(|v| clamp(v, winc_config::Config::PDF_MARGIN_RANGE));
         let config = &mut self.config;
@@ -76,7 +68,6 @@ impl App {
             config.pdf_font = None;
         }
         config.pdf_font_size = Some(font_size);
-        config.pdf_content_width = Some(content_width);
         config.pdf_margin_top = Some(margins[0]);
         config.pdf_margin_bottom = Some(margins[1]);
         config.pdf_margin_left = Some(margins[2]);
@@ -126,21 +117,14 @@ impl App {
         self.request_redraw();
     }
 
-    /// 导出用的参数：与预览用同一套字体、配色和正文宽度，再套上 PDF 的纸张和留白设置。
+    /// 导出用的参数：与预览用同一套字体和配色，再套上 PDF 的纸张和留白设置。
     fn pdf_options(&self) -> Options {
         let palette = std::sync::Arc::clone(&self.palette);
         let config = &self.config;
-        // 栏宽：PDF 的设置优先；没写时沿用预览正文的宽度设置。
-        let preview_width = match config.markdown_text_width.unwrap_or_default() {
-            winc_config::TextWidth::Standard => MAX_WIDTH,
-            winc_config::TextWidth::Wide => WIDE_WIDTH,
-            // 「铺满」在屏幕上取决于窗口的宽度，纸面宽度是固定的：用正文的标准宽度。
-            winc_config::TextWidth::Full => MAX_WIDTH,
-        };
-        let width = config.pdf_content_width.unwrap_or(preview_width);
+        // 字号：设置里是点，预览里是像素（1 像素 = 0,75 点）。
         let body_size = config
             .pdf_font_size
-            .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self));
+            .unwrap_or_else(|| crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE);
         // PDF 可以单独指定字体；没指定时用预览的正文和公式字体。
         let fonts = match &config.pdf_font {
             Some(font) => {
@@ -150,6 +134,9 @@ impl App {
             }
             None => font_set(config),
         };
+        let margin = |value: Option<f32>| {
+            winc_pdf::mm_to_pt(value.unwrap_or(DEFAULT_MARGIN_MM))
+        };
         let page = Page {
             size: match config.pdf_page_size.unwrap_or_default() {
                 winc_config::PdfPageSize::A4 => winc_pdf::PageSize::A4,
@@ -158,13 +145,12 @@ impl App {
                 winc_config::PdfPageSize::A5 => winc_pdf::PageSize::A5,
             },
             orientation: winc_pdf::Orientation::Portrait,
-            margin_top: config.pdf_margin_top.unwrap_or(48.0),
-            margin_bottom: config.pdf_margin_bottom.unwrap_or(48.0),
-            margin_left: config.pdf_margin_left.unwrap_or(48.0),
-            margin_right: config.pdf_margin_right.unwrap_or(48.0),
+            margin_top: margin(config.pdf_margin_top),
+            margin_bottom: margin(config.pdf_margin_bottom),
+            margin_left: margin(config.pdf_margin_left),
+            margin_right: margin(config.pdf_margin_right),
         };
         Options {
-            width,
             body_size,
             fonts,
             prose: PROSE_FONT,
@@ -185,12 +171,16 @@ impl App {
     }
 }
 
+/// 导出 PDF 时默认的留白（毫米）。
+const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
+
 /// 把 `value` 限在设置允许的范围内。
 fn clamp(value: f32, range: std::ops::RangeInclusive<f32>) -> f32 {
     value.clamp(*range.start(), *range.end())
 }
 
 /// 把 `text` 排版成 PDF 并写进 `path`；出错时返回原因。
+#[allow(clippy::disallowed_methods, reason = "只访问本机：导出的 PDF 写在用户选的本机位置")]
 fn write_pdf(text: &str, base: Option<&Path>, options: &Options, path: &Path) -> Result<(), String> {
     let pdf = export(text, base, options)?;
     std::fs::write(path, pdf).map_err(|error| error.to_string())

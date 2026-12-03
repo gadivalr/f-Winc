@@ -9,8 +9,7 @@
 //! use winc_pdf::{Options, Page, Theme};
 //!
 //! let options = Options {
-//!     width: 720.0,
-//!     body_size: 16.0,
+//!     body_size: 12.0,
 //!     fonts: Default::default(),
 //!     prose: cpui_render::FontKind::Ui,
 //!     math: cpui_render::FontKind::Math,
@@ -38,7 +37,7 @@ mod options;
 mod page;
 mod writer;
 
-pub use options::{Options, Orientation, Page, PageSize, Theme};
+pub use options::{mm_to_pt, pt_to_px, Options, Orientation, Page, PageSize, Theme, SCALE};
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -50,7 +49,8 @@ use writer::Writer;
 /// Exporta el Markdown `text` a un PDF.
 ///
 /// `base` es el directorio del documento: las imágenes relativas se leen de ahí. `options` trae la
-/// columna, el tamaño del texto, las fuentes, los colores y la página.
+/// página (papel y márgenes), el tamaño del texto, las fuentes y los colores. La columna de texto
+/// ocupa lo que queda entre los márgenes.
 ///
 /// # Errors
 ///

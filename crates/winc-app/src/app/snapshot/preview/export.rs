@@ -12,7 +12,7 @@ fn source_doc(name: &str, text: &str) -> (App, PathBuf) {
     (app, dir)
 }
 
-/// 用应用里配置的字体导出：PDF 内嵌 Patrick Hand 和 Excalifont，并且有 ToUnicode 表。
+/// 用应用里配置的字体导出：PDF 内嵌 Patrick Hand 和 Excalifont，并且有 `ToUnicode` 表。
 #[test]
 fn exporting_with_configured_fonts_embeds_them() {
     let (mut app, dir) = source_doc(
@@ -57,7 +57,7 @@ fn the_export_dialog_saves_the_options() {
     let (mut app, dir) = source_doc("md-export-dialog", "# Título\n");
     assert!(app.run_action(crate::keymap::Action::ExportPdf));
     let dialog = app.overlays.form_dialog.as_ref().unwrap();
-    assert_eq!(dialog.pdf_fields.len(), 8);
+    assert_eq!(dialog.pdf_fields.len(), 7);
     shoot_if_asked(&mut app, "pdf-export-dialog");
     // 纸张一栏可以用左右方向键切换。
     app.cycle_pdf_page_size(true);
@@ -69,12 +69,11 @@ fn the_export_dialog_saves_the_options() {
     let values = [
         "a5",
         "Patrick Hand",
+        "12",
+        "20",
+        "18",
         "15",
-        "800",
-        "60",
-        "52",
-        "40",
-        "44",
+        "16",
     ];
     if let Some(dialog) = &mut app.overlays.form_dialog {
         for (field, value) in dialog.pdf_fields.iter_mut().zip(values) {
@@ -84,19 +83,19 @@ fn the_export_dialog_saves_the_options() {
     app.submit_form_dialog();
     assert!(app.overlays.form_dialog.is_none());
     assert_eq!(app.config.pdf_page_size, Some(winc_config::PdfPageSize::A5));
-    assert_eq!(app.config.pdf_content_width, Some(800.0));
-    assert_eq!(app.config.pdf_margin_top, Some(60.0));
-    assert_eq!(app.config.pdf_margin_right, Some(44.0));
+    assert_eq!(app.config.pdf_font_size, Some(12.0));
+    assert_eq!(app.config.pdf_margin_top, Some(20.0));
+    assert_eq!(app.config.pdf_margin_right, Some(16.0));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 配置里的纸张、留白和栏宽都用在导出的 PDF 上。
+/// 配置里的纸张、留白和字号都用在导出的 PDF 上。
 #[test]
 fn the_pdf_settings_reach_the_export() {
     let (mut app, dir) = source_doc("md-export-settings", "# Título\n\nTexto.\n");
     app.config.pdf_page_size = Some(winc_config::PdfPageSize::A5);
-    app.config.pdf_margin_left = Some(72.0);
-    app.config.pdf_content_width = Some(500.0);
+    app.config.pdf_margin_left = Some(25.0);
+    app.config.pdf_font_size = Some(12.0);
     let id = app.editor.active().unwrap().id;
     let path = dir.join("NOTES.pdf");
     app.export_pdf_to(id, path.clone());
