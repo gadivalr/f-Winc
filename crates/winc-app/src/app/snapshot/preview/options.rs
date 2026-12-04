@@ -20,6 +20,71 @@ fn notes(name: &str, mode: PreviewMode) -> (App, PathBuf) {
 }
 
 #[test]
+fn small_markdown_is_ready_for_the_first_preview_frame() {
+    let dir = sample_folder("md-first-frame");
+    let path = dir.join("NOTE.md");
+    std::fs::write(&path, "# Startup\n\nA short note.\n\n$$x^2 + y^2$$\n").unwrap();
+    for locked in [false, true] {
+        let mut app = app_with(&path, false);
+        let doc = app.editor.active_mut().unwrap();
+        assert!(doc.set_preview_mode(PreviewMode::Preview));
+        doc.set_locked(locked);
+        app.relayout();
+        assert!(app.preview.markdown.parsed.is_none());
+        app.advance_markdown();
+        assert!(
+            app.preview.markdown.parsed.is_some(),
+            "短文档首帧不应等待后台解析，locked={locked}"
+        );
+        paint(&mut app);
+        assert!(app.preview.markdown.layout.is_some());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn initial_markdown_keeps_large_documents_in_background() {
+    let dir = sample_folder("md-first-frame-large");
+    let path = dir.join("LARGE.md");
+    std::fs::write(
+        &path,
+        "# Heading\n\nParagraph with several words.\n\n".repeat(2048),
+    )
+    .unwrap();
+    let mut app = app_with(&path, false);
+    assert!(
+        app.editor
+            .active_mut()
+            .unwrap()
+            .set_preview_mode(PreviewMode::Preview)
+    );
+    app.relayout();
+    app.advance_markdown();
+    assert!(app.preview.markdown.parsed.is_none());
+    app.wait_for_markdown();
+    assert!(app.preview.markdown.parsed.is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn standard_preview_uses_a_narrower_centered_reading_column() {
+    let (mut app, dir) = notes("md-centered-width", PreviewMode::Preview);
+    let id = app.editor.active().unwrap().id;
+    app.set_read_only(id, true);
+    app.set_text_width(winc_config::TextWidth::Standard);
+    settle(&mut app);
+    let laid = app.preview.markdown.layout.as_ref().unwrap();
+    let area = app.preview.markdown.area;
+    assert_eq!(laid.width(), 680.0);
+    assert!((laid.left + laid.width() / 2.0 - (area.x + area.w / 2.0)).abs() <= 0.5);
+    shoot_if_asked(&mut app, "md-centered-width");
+    app.set_text_width(winc_config::TextWidth::Wide);
+    settle(&mut app);
+    assert!(app.preview.markdown.layout.as_ref().unwrap().width() > 680.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn preview_shortcuts_switch_directly_and_use_the_split_width_guard() {
     use crate::app::input::palette::palette;
     use crate::keymap::{Action, KeyCode, Mods, Os, Stroke};

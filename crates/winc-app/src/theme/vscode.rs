@@ -29,6 +29,7 @@ impl Import {
             name,
             BuiltIn::default_for(self.palette.dark).id,
             &self.tokens,
+            self.palette.sidebar_bg,
         )
     }
 }

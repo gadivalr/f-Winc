@@ -62,7 +62,8 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
     let (l, p) = (&app.layout, &*app.palette);
     [
         (l.sidebar, p.sidebar_bg),
-        (l.top_bar, p.editor_bg),
+        // 标签栏与侧栏同色并连成一片；当前标签用编辑区底色，与下方的正文相接。
+        (l.top_bar, p.sidebar_bg),
         // 拆分后编辑区只是前台窗格的那一块：底色铺满整个卡片。
         (app.panes.card.unwrap_or(l.editor), p.editor_bg),
     ]
@@ -91,6 +92,7 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
         app.sync_merge_panes();
     }
     draw_editor(app, frame);
+    workspace::top_bar::draw_content_edge(app, frame);
     editor::draw_split(app, frame);
     preview::markdown::draw_diagram_view(app, frame);
     git::merge::draw_side_panes(app, frame);
@@ -189,7 +191,7 @@ pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     if git_full {
         round_editor_corners(app, frame);
         if layout.sidebar.right() > 0.0 {
-            round_island(app, frame, layout.sidebar);
+            round_sidebar_corners(app, frame);
         }
     }
     git::panel::draw_git_panel(app, frame);
@@ -329,7 +331,7 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
     let l = &app.layout;
 
     if sidebar && l.sidebar.right() > 0.0 {
-        round_island(app, frame, l.sidebar);
+        round_sidebar_corners(app, frame);
     }
     if editor {
         round_editor_corners(app, frame);
@@ -344,17 +346,46 @@ fn draw_island_corners(app: &App, frame: &mut Frame<'_>, editor: bool, sidebar: 
     }
 }
 
-/// 修整编辑区卡片（顶栏那一行连同下面的编辑区）的四角，见 [`draw_island_corners`]。
+/// 侧栏与顶栏相接时不在接缝处挖出窗口底色，外侧的圆角仍随窗口适配。
+fn sidebar_attached(app: &App) -> bool {
+    let sidebar = app.layout.sidebar;
+    let card = app.editor_card();
+    sidebar.right() > ISLAND_MARGIN
+        && (sidebar.right() - card.x).abs() < 0.5
+        && (sidebar.y - card.y).abs() < 0.5
+}
+
+fn round_sidebar_corners(app: &App, frame: &mut Frame<'_>) {
+    let rect = app.layout.sidebar;
+    let mut corners = app.island_corners(rect);
+    if sidebar_attached(app) {
+        corners[1] = 0.0;
+        corners[2] = 0.0;
+    }
+    round_surface_corners(frame, rect, corners, app.palette.frame_bg);
+}
+
+/// 修整编辑区卡片；左上与侧栏连通，左下圆角露出侧栏底色，而非窗口底色。
 fn round_editor_corners(app: &App, frame: &mut Frame<'_>) {
-    round_island(app, frame, app.editor_card());
+    let rect = app.editor_card();
+    let [_, tr, br, bl] = app.island_corners(rect);
+    if sidebar_attached(app) {
+        round_surface_corners(frame, rect, [0.0, tr, br, 0.0], app.palette.frame_bg);
+        round_surface_corners(frame, rect, [0.0, 0.0, 0.0, bl], app.palette.sidebar_bg);
+    } else {
+        round_island(app, frame, rect);
+    }
 }
 
 /// 修整卡片 `rect` 的四角，各角的半径见 [`App::island_corners`]。
 ///
 /// 半径不同时把卡片分成四块，每块只修整其中的一个角。
 fn round_island(app: &App, frame: &mut Frame<'_>, rect: Rect) {
-    let [tl, tr, br, bl] = app.island_corners(rect);
-    let bg = app.palette.frame_bg;
+    round_surface_corners(frame, rect, app.island_corners(rect), app.palette.frame_bg);
+}
+
+fn round_surface_corners(frame: &mut Frame<'_>, rect: Rect, corners: [f32; 4], bg: Color) {
+    let [tl, tr, br, bl] = corners;
     if tl == tr && tr == br && br == bl {
         frame.round_surface_corners(rect, tl, bg);
         return;

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cpui_render::FontSpec;
+#[cfg(not(target_os = "linux"))]
 use fontdb::{Database, Family, Query, Source};
 use ttf_parser::math::MathValue;
 use ttf_parser::{Face, GlyphId, OutlineBuilder};
@@ -93,7 +94,7 @@ const STEM_PX_PER_EM: f32 = 256.0;
 static RESOLVED: OnceLock<Mutex<HashMap<Box<str>, Option<PathBuf>>>> = OnceLock::new();
 
 impl MathFont {
-    /// 按名字或路径找字体：名字用 fontdb 在系统里找（按家族名），路径直接读文件。
+    /// 按名字或路径找字体：名字通过系统字体查询按家族名解析，路径直接读文件。
     ///
     /// 内嵌的字体字节和系统挑的通用字体没有文件可读，返回 `None`。文件里没有 MATH 表也
     /// 能打开：参数都为 `None`，`post` 的下划线粗细和字形轮廓仍然可读（横线粗细、高括号
@@ -117,7 +118,12 @@ impl MathFont {
         let mut variants = Vec::new();
         with_face(&self.path, |face| {
             let gid = face.glyph_index(c)?;
-            let construction = face.tables().math?.variants?.vertical_constructions.get(gid)?;
+            let construction = face
+                .tables()
+                .math?
+                .variants?
+                .vertical_constructions
+                .get(gid)?;
             let upem = f32::from(face.units_per_em());
             for v in construction.variants {
                 let height = face
@@ -346,7 +352,7 @@ impl MathFont {
         Some(runs[runs.len() / 2])
     }
 
-    /// 按家族名在系统字体里找文件：fontdb 的字体库只加载一次，查到的结果也记住。
+    /// 按家族名在系统字体里找文件，查到或没查到的结果都记住。
     fn by_name(name: &str) -> Option<PathBuf> {
         let resolved = RESOLVED.get_or_init(|| Mutex::new(HashMap::new()));
         let mut resolved = resolved.lock().unwrap();
@@ -358,7 +364,29 @@ impl MathFont {
         path
     }
 
-    /// 按家族名查 fontdb，返回字体文件的路径。
+    /// Linux 上按家族名查询 Fontconfig 的缓存；首条公式不能在绘制线程上扫描所有字体。
+    #[cfg(target_os = "linux")]
+    fn query(name: &str) -> Option<PathBuf> {
+        let fc = fontconfig::Fontconfig::new()?;
+        let mut pattern = fontconfig::Pattern::new(&fc).ok()?;
+        let family = std::ffi::CString::new(name).ok()?;
+        pattern.add_string(fontconfig::FC_FAMILY, &family).ok()?;
+        let matched = pattern.font_match().ok()?;
+        // Fontconfig 对不存在的家族也会给出通用后备；这里必须保留「没找到」，
+        // 让数学字体的后备列表继续尝试，而不是把无关字体当成配置的字体。
+        // 比较家族名，而不是带有 Regular / Bold 的完整字体名。
+        if !matched
+            .get_string(fontconfig::FC_FAMILY)
+            .ok()?
+            .eq_ignore_ascii_case(name)
+        {
+            return None;
+        }
+        Some(PathBuf::from(matched.filename().ok()?))
+    }
+
+    /// 其余平台按家族名查 fontdb，返回字体文件的路径。
+    #[cfg(not(target_os = "linux"))]
     fn query(name: &str) -> Option<PathBuf> {
         static DATABASE: OnceLock<Database> = OnceLock::new();
         let db = DATABASE.get_or_init(|| {
@@ -454,8 +482,14 @@ fn cubic(
             let t = i as f32 / steps as f32;
             let u = 1.0 - t;
             (
-                u * u * u * p0.x + 3.0 * u * u * t * p1.x + 3.0 * u * t * t * p2.x + t * t * t * p3.x,
-                u * u * u * p0.y + 3.0 * u * u * t * p1.y + 3.0 * u * t * t * p2.y + t * t * t * p3.y,
+                u * u * u * p0.x
+                    + 3.0 * u * u * t * p1.x
+                    + 3.0 * u * t * t * p2.x
+                    + t * t * t * p3.x,
+                u * u * u * p0.y
+                    + 3.0 * u * u * t * p1.y
+                    + 3.0 * u * t * t * p2.y
+                    + t * t * t * p3.y,
             )
         })
         .collect()
@@ -640,5 +674,57 @@ mod tests {
         let first = font.outline(gid).expect("∫ 有轮廓");
         let second = font.outline(gid).expect("∫ 有轮廓");
         assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_family_lookup_preserves_the_selected_font_and_cache() {
+        let fc = fontconfig::Fontconfig::new().expect("Fontconfig 应可初始化");
+        let mut pattern = fontconfig::Pattern::new(&fc).unwrap();
+        pattern
+            .add_string(fontconfig::FC_FAMILY, c"sans-serif")
+            .unwrap();
+        let selected = pattern.font_match().expect("系统应有 sans-serif 字体");
+        let spec = FontSpec::Name(
+            selected
+                .get_string(fontconfig::FC_FAMILY)
+                .unwrap()
+                .to_owned(),
+        );
+        let first = MathFont::open(&spec).expect("选中的字体应能读出轮廓和参数");
+        let second = MathFont::open(&spec).expect("再次读取应命中缓存");
+        assert_eq!(first.path, PathBuf::from(selected.filename().unwrap()));
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_math_family_lookup_does_not_compare_the_full_style_name() {
+        let fc = fontconfig::Fontconfig::new().expect("Fontconfig 应可初始化");
+        for name in ["Patrick Hand", "Noto Sans Math", "STIX Two Math"] {
+            let mut pattern = fontconfig::Pattern::new(&fc).unwrap();
+            let family = std::ffi::CString::new(name).unwrap();
+            pattern.add_string(fontconfig::FC_FAMILY, &family).unwrap();
+            let matched = pattern.font_match().unwrap();
+            if !matched
+                .get_string(fontconfig::FC_FAMILY)
+                .unwrap()
+                .eq_ignore_ascii_case(name)
+            {
+                continue;
+            }
+            assert_eq!(
+                MathFont::query(name),
+                Some(PathBuf::from(matched.filename().unwrap())),
+                "{name} 应按家族名解析，不受 Regular 等后缀影响"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_missing_family_does_not_silently_use_an_unrelated_font() {
+        assert!(MathFont::query("Winc Missing Math Family 64937").is_none());
+        assert!(MathFont::query("invalid\0family").is_none());
     }
 }

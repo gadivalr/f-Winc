@@ -59,27 +59,29 @@ fn main() {
     let text = text.as_str();
     // La fuente de las fórmulas: `WINC_MATH_FONT` para probar otras.
     let math_font = std::env::var("WINC_MATH_FONT").unwrap_or_else(|_| MATH_FONT.to_owned());
+    let math_spec = if std::path::Path::new(&math_font).is_file() {
+        FontSpec::Path(math_font.clone().into())
+    } else {
+        FontSpec::Name(math_font.clone())
+    };
     let mut fonts = FontSet::default();
     fonts.ui = vec![FontSpec::Generic(cpui_render::GenericFamily::SansSerif)];
     fonts.mono = vec![FontSpec::Generic(cpui_render::GenericFamily::Monospace)];
     fonts.add(FontStack::monospaced(Vec::new()).weight(FontWeight(400)));
-    fonts.add(FontStack::proportional(vec![FontSpec::Path(
-        math_font.clone().into(),
-    )]));
+    fonts.add(FontStack::proportional(vec![math_spec.clone()]));
 
     let width = 640.0;
     let height = 760.0;
     let parsed = winc_preview::markdown::parse(text);
     let images: HashMap<PathBuf, ImageSlot> = HashMap::new();
-    let mut renderer =
-        Renderer::offscreen_with(width, height, scale, Color::hex(0xffffff), &fonts)
-            .expect("no se pudo crear el renderizador");
+    let mut renderer = Renderer::offscreen_with(width, height, scale, Color::hex(0xffffff), &fonts)
+        .expect("no se pudo crear el renderizador");
     let mut memo = Memo::default();
     let toggled = HashSet::new();
     let mut blocks: Vec<(Vec<Item>, f32)> = Vec::new();
     let mut y = 0.0;
     renderer.draw(|frame| {
-        let math_specs = [FontSpec::Path(PathBuf::from(&math_font))];
+        let math_specs = [math_spec.clone()];
         let mut cx = Cx {
             frame,
             base: 16.0,

@@ -4,11 +4,83 @@ use super::sidebar::git_color;
 use super::*;
 use crate::app::TabHit;
 
-/// 绘制顶栏：底色与编辑区相同，与下方的代码区之间不绘制分隔线。
+/// 绘制顶栏：底色与侧栏相同，当前标签与下方正文相接。
 ///
-/// 标签为胶囊形状，一直排到顶栏右端；右端不放按钮。
+/// 拆分窗格的顶栏可能位于整张编辑区卡片内部，需要单独铺底。
 pub(in crate::view) fn draw_top_bar(app: &mut App, frame: &mut Frame<'_>) {
+    if app.editor.panes.is_split() {
+        let l = &app.layout;
+        frame.rect(
+            Rect::new(l.editor.x, l.tabs.y, l.editor.w, l.tabs.h),
+            app.palette.sidebar_bg,
+        );
+    }
     draw_tabs(app, frame);
+}
+
+/// 正文与侧栏、标签栏之间的细边；当前标签下方留空，形成同一张连通的面。
+pub(in crate::view) fn draw_content_edge(app: &App, frame: &mut Frame<'_>) {
+    let area = app.layout.editor;
+    if area.w <= 0.0 || area.h <= 0.0 {
+        return;
+    }
+    let color = app.palette.border;
+    let attached = app.hits.tabs.iter().find(|hit| {
+        Some(hit.index) == app.editor.active
+            && app
+                .dragged_tab()
+                .is_none_or(|(id, _)| id != app.editor.documents[hit.index].id)
+    });
+    let gap = attached
+        .map(|hit| hit.tab.intersect(app.tabs.view))
+        .filter(|gap| gap.w > 0.0);
+    // 当前标签不在最左边时，正文左上角仍圆滑地从侧栏边缘转入标签栏下沿。
+    // 首个标签贴边时半径为零，保留标签左侧到正文的连续直线。
+    let radius = gap
+        .map_or(RADIUS_ISLAND, |gap| {
+            (gap.x - area.x).max(0.0).min(RADIUS_ISLAND)
+        })
+        .min(area.w / 2.0)
+        .min(area.h / 2.0);
+    if radius > 0.0 {
+        let corner = Rect::new(area.x, area.y, radius + 1.0, radius + 1.0);
+        frame.within(corner, |frame| {
+            frame.round_surface_corners(area, radius, app.palette.sidebar_bg);
+            let outline = Stroke::rounded_rect(area.inset(0.5, 0.5), (radius - 0.5).max(0.0));
+            frame.stroke(&outline, 1.0, color, corner);
+        });
+    }
+    if let Some(gap) = gap {
+        frame.rect(
+            Rect::new(
+                area.x + radius,
+                area.y,
+                (gap.x - area.x - radius).max(0.0),
+                1.0,
+            ),
+            color,
+        );
+        frame.rect(
+            Rect::new(
+                gap.right(),
+                area.y,
+                (area.right() - gap.right()).max(0.0),
+                1.0,
+            ),
+            color,
+        );
+    } else {
+        frame.rect(
+            Rect::new(area.x + radius, area.y, area.w - radius, 1.0),
+            color,
+        );
+    }
+    if (area.x - app.layout.sidebar.right()).abs() < 0.5 {
+        frame.rect(
+            Rect::new(area.x, area.y + radius, 1.0, area.h - radius),
+            color,
+        );
+    }
 }
 
 /// 绘制顶栏右端的窗口按钮（最小化、最大化或还原、关闭），由应用绘制标题栏时才有。
@@ -190,7 +262,7 @@ fn tab_width_limit(app: &App) -> f32 {
     if app.config.full_tab_names == Some(false) {
         return TAB_WIDTH_MAX;
     }
-    let view = app.layout.tabs.w - TAB_INSET - 2.0 * BUTTON - TAB_LIST_GAP - 6.0;
+    let view = app.layout.tabs.w - 2.0 * BUTTON - TAB_LIST_GAP - 6.0;
     view.floor().max(TAB_WIDTH_MAX)
 }
 
@@ -324,7 +396,8 @@ fn draw_tabs(app: &mut App, frame: &mut Frame<'_>) {
         frame.with_opacity(opacity, |frame| {
             if ghost.active {
                 let full = Rect::new(tab.x, tab.y, ghost.width, tab.h);
-                draw_tab_fill(frame, p, full, true, false, clip);
+                let clip = Rect::new(tab.x, view.y, tab.w, view.h).intersect(view);
+                draw_attached_tab_fill(frame, p, full, clip);
             }
             let icon = (tab.x + 10.0, icon_center_y(app, tab, app.fonts.ui));
             let text_x = if ghost.log {
@@ -382,18 +455,26 @@ fn draw_tabs(app: &mut App, frame: &mut Frame<'_>) {
             let clip = Rect::new(tab.x, view.y, tab.w, view.h).intersect(view);
             let full = Rect::new(tab.x, tab.y, tab.w / g.max(0.01), tab.h);
             frame.with_opacity(reveal(g), |frame| {
-                let mut hit = draw_tab(app, frame, index, full, label, clip);
+                let mut hit = draw_tab(app, frame, index, full, label, clip, true);
                 hit.tab = tab;
                 hits.push(hit);
             });
             continue;
         }
-        hits.push(draw_tab(app, frame, index, tab, label, view));
+        hits.push(draw_tab(app, frame, index, tab, label, view, true));
     }
 
     if let Some((index, left)) = lifted {
         let tab = Rect::new(left, top, labels[index].width, TAB_HEIGHT);
-        hits.push(draw_tab(app, frame, index, tab, &labels[index], view));
+        hits.push(draw_tab(
+            app,
+            frame,
+            index,
+            tab,
+            &labels[index],
+            view,
+            false,
+        ));
     }
 
     let fade_h = Rect::new(view.x, top, TAB_FADE, TAB_HEIGHT);
@@ -401,13 +482,13 @@ fn draw_tabs(app: &mut App, frame: &mut Frame<'_>) {
     // 渐隐的强度随离两端的距离在 `TAB_FADE` 内线性变化，滚到两端附近时不突然出现或消失。
     let left = (scroll / TAB_FADE).min(1.0);
     if left > 0.0 {
-        frame.with_opacity(left, |frame| fade(frame, fade_h, p.editor_bg, true));
+        frame.with_opacity(left, |frame| fade(frame, fade_h, p.sidebar_bg, true));
     }
 
     let rest = ((app.tabs.max_scroll() - scroll) / TAB_FADE).min(1.0);
     if rest > 0.0 {
         let right = Rect::new(view.right() - TAB_FADE, top, TAB_FADE, TAB_HEIGHT);
-        frame.with_opacity(rest, |frame| fade(frame, right, p.editor_bg, false));
+        frame.with_opacity(rest, |frame| fade(frame, right, p.sidebar_bg, false));
     }
 
     draw_button(
@@ -568,6 +649,7 @@ fn draw_tab(
     tab: Rect,
     label: &TabLabel,
     view: Rect,
+    attach: bool,
 ) -> TabHit {
     let p = &*app.palette;
     let doc = &app.editor.documents[index];
@@ -578,8 +660,10 @@ fn draw_tab(
     // 不在前台的窗格的当前标签：底色同样一半深，文字淡一些，看得出哪个窗格在前台。
     let behind = active && app.panes.drawing_background;
 
-    // 当前的是一块带细边的底（颜色由主题定：带一点强调色，其余是凸起的一块灰），悬停只铺浅色。
-    if marked || behind {
+    // 当前标签与正文同色并相接；后台窗格仍保持相接，只把文字变淡。多选和悬停保留各自的浅底。
+    if active && attach {
+        draw_attached_tab_fill(frame, p, tab, view);
+    } else if marked || behind {
         frame.rect_clipped(tab, RADIUS_TAB, p.tab_fill.alpha(p.tab_fill.a * 0.5), view);
     } else {
         draw_tab_fill(frame, p, tab, active, hovered, view);
@@ -661,7 +745,25 @@ pub(in crate::view) fn file_name_color(
     change.map_or(plain, |change| git_color(&app.palette, change))
 }
 
-/// 标签的底（编辑区和终端面板的标签共用），都不带边：当前的是一块实底，颜色由主题定，带一点
+/// 文件标签的底延伸到正文顶端；统一裁剪，打开动画和横向滚动时不会盖住邻近按钮。
+fn draw_attached_tab_fill(frame: &mut Frame<'_>, p: &Palette, tab: Rect, view: Rect) {
+    let attached = Rect::new(tab.x, tab.y, tab.w, (view.bottom() - tab.y).max(0.0));
+    frame.rect_corners(attached, [RADIUS_TAB, RADIUS_TAB, 0.0, 0.0], p.border, view);
+    let inner = Rect::new(
+        attached.x + 1.0,
+        attached.y + 1.0,
+        (attached.w - 2.0).max(0.0),
+        (attached.h - 1.0).max(0.0),
+    );
+    frame.rect_corners(
+        inner,
+        [RADIUS_TAB - 1.0, RADIUS_TAB - 1.0, 0.0, 0.0],
+        p.editor_bg,
+        view,
+    );
+}
+
+/// 标签的底（拖动中的文件标签和终端面板的标签共用），都不带边：当前的是一块实底，颜色由主题定，带一点
 /// 强调色；悬停只铺浅色。
 ///
 /// 选中与悬停的区分依靠实底与浅色，而非两种相近的灰色。

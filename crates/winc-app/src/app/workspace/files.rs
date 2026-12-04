@@ -404,6 +404,10 @@ impl App {
             return;
         };
         doc.set_locked(on);
+        if on {
+            // 只读的预览不再显示光标所在的原文，整篇按排版结果显示（见 `App::live_rest`）。
+            self.live_rest();
+        }
         self.remember_session();
         self.request_redraw();
     }

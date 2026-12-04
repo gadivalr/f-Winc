@@ -23,7 +23,7 @@ pub(super) struct UserTheme {
     pub(super) palette: Palette,
 }
 
-/// `colors` 中单独一种颜色的键，顺序即新建主题文件中的顺序。
+/// `colors` 中对应基本颜色的键；`sidebar` 单独覆盖推算后的配色。
 const COLOR_KEYS: [&str; 11] = [
     "frame",
     "card",
@@ -89,6 +89,7 @@ pub(super) fn parse_theme(id: &str, text: &str) -> Result<(UserTheme, Vec<String
     let mut base = None;
     let mut dark = None;
     let mut tinted_tab = None;
+    let mut sidebar = None;
 
     for (key, value) in fields {
         match key.as_str() {
@@ -123,14 +124,17 @@ pub(super) fn parse_theme(id: &str, text: &str) -> Result<(UserTheme, Vec<String
         tokens.tinted_tab = tinted_tab;
     }
     if let Some(colors) = fields.get("colors") {
-        apply_colors(&mut tokens, colors, &mut problems);
+        apply_colors(&mut tokens, &mut sidebar, colors, &mut problems);
     }
 
-    let palette = if dark == base.tokens.dark {
+    let mut palette = if dark == base.tokens.dark {
         base.build(tokens)
     } else {
         Palette::build(tokens)
     };
+    if let Some(sidebar) = sidebar {
+        palette.sidebar_bg = sidebar;
+    }
     Ok((
         UserTheme {
             id: id.to_owned(),
@@ -144,7 +148,12 @@ pub(super) fn parse_theme(id: &str, text: &str) -> Result<(UserTheme, Vec<String
     ))
 }
 
-fn apply_colors(tokens: &mut Tokens, value: &Json, problems: &mut Vec<String>) {
+fn apply_colors(
+    tokens: &mut Tokens,
+    sidebar: &mut Option<Color>,
+    value: &Json,
+    problems: &mut Vec<String>,
+) {
     let Some(fields) = value.as_object() else {
         problems.push(t!("config-not-object", name = "colors"));
         return;
@@ -152,6 +161,10 @@ fn apply_colors(tokens: &mut Tokens, value: &Json, problems: &mut Vec<String>) {
     for (key, value) in fields {
         let path = format!("colors.{key}");
         match key.as_str() {
+            "sidebar" => match value.as_str().and_then(parse_color) {
+                Some(color) => *sidebar = Some(color),
+                None => problems.push(t!("config-custom-theme-invalid-color", name = path)),
+            },
             "gutter" => apply_group(&mut tokens.gutter, GUTTER_KEYS, value, &path, problems),
             "git" => apply_group(&mut tokens.git, GIT_KEYS, value, &path, problems),
             "syntax" => apply_group(&mut tokens.syntax, SYNTAX_KEYS, value, &path, problems),
@@ -182,10 +195,10 @@ fn color_mut<'a>(tokens: &'a mut Tokens, key: &str) -> Option<&'a mut Color> {
     })
 }
 
-/// 返回新建主题文件的内容：写出 `tokens` 的全部颜色，用户改哪种就改哪一行。
+/// 返回新建主题文件的内容：写出全部基本颜色及侧栏底色，用户改哪种就改哪一行。
 ///
 /// `base` 是推算后做调整的内置主题；颜色都已写出，`base` 只保留该主题对配色的调整。
-pub(super) fn theme_file(name: &str, base: &str, tokens: &Tokens) -> String {
+pub(super) fn theme_file(name: &str, base: &str, tokens: &Tokens, sidebar: Color) -> String {
     let mut tokens = *tokens;
     let hex = |color: Color| {
         let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -205,6 +218,7 @@ pub(super) fn theme_file(name: &str, base: &str, tokens: &Tokens) -> String {
             format!("    \"{key}\": {}", hex(color))
         })
         .collect();
+    colors.insert(1, format!("    \"sidebar\": {}", hex(sidebar)));
     let groups: [(&str, &[&str], &[Color]); 4] = [
         ("gutter", &GUTTER_KEYS, &tokens.gutter),
         ("git", &GIT_KEYS, &tokens.git),
@@ -281,10 +295,53 @@ mod tests {
         let themes = crate::theme::Themes::built_in();
         for entry in themes.list(false).iter().chain(themes.list(true)) {
             let text = entry.template("名称 \"引号\"");
+            assert!(text.contains("\"sidebar\":"));
             let (theme, problems) = parse_theme("copy", &text).unwrap();
             assert!(problems.is_empty(), "{}: {problems:?}", entry.id);
             assert_eq!(theme.name, "名称 \"引号\"");
-            assert_eq!(theme.palette, *entry.palette, "{}", entry.id);
+            // 推算出的侧栏色可能有小数通道，写为十六进制时按 8 位颜色取整。
+            let mut expected = entry.palette.as_ref().clone();
+            let bg = expected.sidebar_bg;
+            let byte = |value: f32| (value * 255.0).round() as u32;
+            expected.sidebar_bg = Color::hex((byte(bg.r) << 16) | (byte(bg.g) << 8) | byte(bg.b));
+            assert_eq!(theme.palette, expected, "{}", entry.id);
+        }
+    }
+
+    #[test]
+    fn sidebar_overrides_only_the_shared_sidebar_and_tab_background() {
+        for base in ["veil-linen", "veil-umber"] {
+            let text = format!(r##"{{"base":"{base}","colors":{{"sidebar":"#A1B2C3"}}}}"##);
+            let (theme, problems) = parse_theme("custom", &text).unwrap();
+            assert!(problems.is_empty(), "{problems:?}");
+            let mut expected = BuiltIn::by_id(base).unwrap().palette.clone();
+            expected.sidebar_bg = Color::hex(0xA1B2C3);
+            assert_eq!(theme.palette, expected);
+
+            let copy = theme_file("Copy", theme.base, &theme.tokens, theme.palette.sidebar_bg);
+            let (copy, problems) = parse_theme("copy", &copy).unwrap();
+            assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(copy.palette, theme.palette);
+        }
+    }
+
+    #[test]
+    fn missing_or_invalid_sidebar_keeps_the_existing_derived_color() {
+        let colors = r##""frame":"#EFEBE3","card":"#F8F5EF""##;
+        let text = format!(r#"{{"base":"veil-linen","colors":{{{colors}}}}}"#);
+        let (fallback, problems) = parse_theme("fallback", &text).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            fallback.palette.sidebar_bg,
+            super::super::mix(fallback.tokens.card, fallback.tokens.frame, 0.6)
+        );
+        for value in [r#""invalid""#, "42", "null"] {
+            let text =
+                format!(r#"{{"base":"veil-linen","colors":{{{colors},"sidebar":{value}}}}}"#);
+            let (theme, problems) = parse_theme("invalid", &text).unwrap();
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].contains("colors.sidebar"), "{problems:?}");
+            assert_eq!(theme.palette, fallback.palette);
         }
     }
 

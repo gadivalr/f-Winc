@@ -3606,6 +3606,7 @@ name = "winc-typeset"
 version = "0.0.0"
 dependencies = [
  "cpui-render",
+ "fontconfig",
  "fontdb",
  "icu_segmenter",
  "ttf-parser",

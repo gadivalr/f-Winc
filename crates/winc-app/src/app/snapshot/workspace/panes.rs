@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::workspace::panes::{DIVIDER, PANE_MIN, PaneRects, TabDrop};
 use crate::keymap::Action;
+use crate::theme::RADIUS_ISLAND;
 use winc_editor::panes::{Axis, PaneId};
 
 #[test]
@@ -330,10 +331,10 @@ fn the_editor_card_keeps_its_corners_when_split() {
     assert_eq!(app.editor.panes.focused, top.id);
     let card = app.editor_card();
     let frame = app.palette.frame_bg;
-    // 卡片底部的两个角在圆弧外侧露出窗口底色；上面窗格的底边在卡片中间，不修圆角。
+    // 左下角与侧栏相接，露出侧栏底色；右下角露出窗口底色。窗格之间不修圆角。
     assert!(near(
         pixel(&app, (card.x + 0.5, card.bottom() - 0.5)),
-        frame
+        app.palette.sidebar_bg
     ));
     assert!(near(
         pixel(&app, (card.right() - 0.5, card.bottom() - 0.5)),
@@ -344,6 +345,116 @@ fn the_editor_card_keeps_its_corners_when_split() {
         pixel(&app, (inner.x + 0.5, inner.bottom() - 0.5)),
         frame
     ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sidebar_tabs_and_active_content_form_connected_surfaces() {
+    let dir = sample_folder("connected-chrome");
+    for dark in [false, true] {
+        let mut app = app_with(&dir.join("short.rs"), dark);
+        app.panels.sidebar.visible = true;
+        app.relayout();
+        shoot_if_asked(
+            &mut app,
+            if dark {
+                "connected-chrome-dark"
+            } else {
+                "connected-chrome-light"
+            },
+        );
+        let sidebar = app.layout.sidebar;
+        let card = app.editor_card();
+        let chrome = app.palette.sidebar_bg;
+        let content = app.palette.editor_bg;
+        assert_eq!(sidebar.right(), card.x);
+        for x in [card.x - 0.5, card.x + 0.5] {
+            assert!(near(pixel(&app, (x, card.y + 0.5)), chrome));
+        }
+        let tab = app
+            .hits
+            .tabs
+            .iter()
+            .find(|h| Some(h.index) == app.editor.active)
+            .unwrap()
+            .tab;
+        assert_eq!(
+            tab.x, app.layout.editor.x,
+            "首个标签与正文左边对齐，不留台阶"
+        );
+        for y in [
+            tab.bottom() - 0.5,
+            tab.bottom() + 0.5,
+            app.layout.editor.y + 0.5,
+        ] {
+            assert!(near(pixel(&app, (tab.x + 0.5, y)), app.palette.border));
+        }
+        for y in [
+            tab.bottom() - 0.5,
+            tab.bottom() + 0.5,
+            app.layout.editor.y - 0.5,
+        ] {
+            assert!(
+                near(pixel(&app, (tab.x + tab.w / 2.0, y)), content),
+                "dark={dark}, tab={tab:?}, y={y}, pixel={:08x}, content={content:?}",
+                pixel(&app, (tab.x + tab.w / 2.0, y))
+            );
+        }
+        assert!(near(
+            pixel(&app, (card.x + 0.5, app.layout.editor.y + 80.0)),
+            app.palette.border
+        ));
+        assert!(near(
+            pixel(
+                &app,
+                (app.layout.editor.right() - 20.0, app.layout.editor.y + 0.5)
+            ),
+            app.palette.border
+        ));
+
+        // 切到第二个标签后，正文左上角仍为圆角；切回首个标签则恢复连续竖边。
+        app.open_path(&dir.join("src/main.rs"));
+        shoot_if_asked(
+            &mut app,
+            if dark {
+                "connected-chrome-second-dark"
+            } else {
+                "connected-chrome-second-light"
+            },
+        );
+        let area = app.layout.editor;
+        assert!(near(pixel(&app, (area.x + 0.5, area.y + 0.5)), chrome));
+        assert!(near(
+            pixel(&app, (area.x + 0.5, area.y + RADIUS_ISLAND + 2.0)),
+            app.palette.border
+        ));
+        assert!(near(
+            pixel(&app, (area.x + RADIUS_ISLAND + 2.0, area.y + 0.5)),
+            app.palette.border
+        ));
+        app.activate_tab(0);
+        paint(&mut app);
+        assert!(near(
+            pixel(&app, (area.x + 0.5, area.y + 0.5)),
+            app.palette.border
+        ));
+        app.run_action(Action::SplitDown);
+        shoot_if_asked(
+            &mut app,
+            if dark {
+                "connected-chrome-split-dark"
+            } else {
+                "connected-chrome-split-light"
+            },
+        );
+        for pane in &app.panes.rects {
+            assert_eq!(pane.tabs.x, pane.editor.x);
+            assert!(near(
+                pixel(&app, (pane.whole.right() - 2.0, pane.tabs.y + 16.0)),
+                chrome
+            ));
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

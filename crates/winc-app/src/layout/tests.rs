@@ -4,6 +4,26 @@
 use super::*;
 
 #[test]
+fn sidebar_and_tab_bar_share_an_edge_while_opening() {
+    for width in [640.0, 1280.0] {
+        for shown in [0.0, 0.25, 0.5, 1.0] {
+            let layout = Layout::compute(width, 820.0, 280.0, shown, 0, 0, 48.0, 26.0);
+            assert_eq!(layout.sidebar.y, layout.top_bar.y);
+            assert_eq!(layout.editor.x, layout.top_bar.x);
+            assert_eq!(layout.editor.y, layout.top_bar.bottom());
+            if shown > 0.0 {
+                assert_eq!(layout.sidebar.right(), layout.top_bar.x);
+                if shown == 1.0 {
+                    assert_eq!(layout.tabs.x, layout.editor.x);
+                }
+            } else {
+                assert_eq!(layout.top_bar.x, ISLAND_MARGIN);
+            }
+        }
+    }
+}
+
+#[test]
 fn hit_takes_the_first_region_under_the_point() {
     let regions = [
         (Rect::new(0.0, 0.0, 10.0, 10.0), 'a'),

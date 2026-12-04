@@ -257,7 +257,7 @@ impl App {
         let l = &self.layout;
         if area.y <= l.top_bar.y {
             // 贴着卡片上沿：标签栏用顶栏的一段，避开左边的侧栏按钮和右边的窗口按钮。
-            let x = (area.x + TAB_INSET).max(l.tabs.x);
+            let x = area.x.max(l.tabs.x);
             let right = (area.right() - 8.0).min(l.tabs.right());
             let tabs = Rect::new(x, l.tabs.y, (right - x).max(0.0), l.tabs.h);
             let editor = Rect::new(area.x, l.editor.y, area.w, area.bottom() - l.editor.y);
@@ -268,12 +268,7 @@ impl App {
                 editor,
             };
         }
-        let tabs = Rect::new(
-            area.x + TAB_INSET,
-            area.y,
-            (area.w - TAB_INSET - 8.0).max(0.0),
-            TOP_BAR,
-        );
+        let tabs = Rect::new(area.x, area.y, (area.w - 8.0).max(0.0), TOP_BAR);
         let editor = Rect::new(
             area.x,
             area.y + TOP_BAR,

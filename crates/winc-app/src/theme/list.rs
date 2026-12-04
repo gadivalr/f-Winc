@@ -35,7 +35,7 @@ impl ThemeEntry {
 
     /// 返回以此主题为起点、显示名为 `name` 的新主题文件的内容。
     pub fn template(&self, name: &str) -> String {
-        super::custom::theme_file(name, self.base, &self.tokens)
+        super::custom::theme_file(name, self.base, &self.tokens, self.palette.sidebar_bg)
     }
 
     /// 返回设置里显示的主题名。

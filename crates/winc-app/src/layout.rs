@@ -137,15 +137,10 @@ impl Layout {
             .round();
         let visible_w = (full_w * shown.clamp(0.0, 1.0)).round();
         let side_x = visible_w - full_w;
-        // 侧栏占据的一列宽 `full_w`：左侧和上方留出 `ISLAND_MARGIN`，右侧留出卡片间距的一半，
-        // 其余是侧栏卡片。
+        // 侧栏占据的一列宽 `full_w`：左侧和上方留出 `ISLAND_MARGIN`，右侧不再留间距，
+        // 与标签栏连成同一片（见 `sidebar_bg`）；其余是侧栏卡片。
         let m = ISLAND_MARGIN;
-        let sidebar = Rect::new(
-            side_x + m,
-            m,
-            full_w - m - ISLAND_GAP / 2.0,
-            (body_h - m).max(0.0),
-        );
+        let sidebar = Rect::new(side_x + m, m, full_w - m, (body_h - m).max(0.0));
         let sidebar_header = Rect::new(sidebar.x, TOP_BAR_END, sidebar.w, SIDEBAR_HEADER);
         let tree = Rect::new(
             sidebar.x,
@@ -158,8 +153,9 @@ impl Layout {
         let splitter_w = if shown >= 1.0 { 6.0 } else { 0.0 };
         let splitter = Rect::new(visible_w - 3.0, 0.0, splitter_w, body_h);
 
-        // 编辑区卡片从侧栏卡片右侧的间距之后开始；侧栏隐藏时与窗口左边缘相隔 `ISLAND_MARGIN`。
-        let main_x = (visible_w + ISLAND_GAP / 2.0).max(m);
+        // 编辑区卡片从侧栏右边紧接开始，与侧栏的底色连成一片；侧栏隐藏时与窗口左边缘相隔
+        // `ISLAND_MARGIN`。
+        let main_x = visible_w.max(m);
         let main_w = (width - m - main_x).max(0.0);
         let top_bar = Rect::new(main_x, m, main_w, TOP_BAR);
 
@@ -173,7 +169,8 @@ impl Layout {
             BUTTON,
             BUTTON,
         );
-        let tabs_x = (main_x + TAB_INSET).max(sidebar_button.right() + TAB_GAP);
+        // 首个标签贴齐正文左边；否则标签与正文的描边会在接缝处形成台阶。
+        let tabs_x = main_x.max(sidebar_button.right() + TAB_GAP);
         // 标签栏延伸到顶栏右端：查找由快捷键打开，设置的入口位于菜单栏和命令面板中。
         let tabs = Rect::new(
             tabs_x,

@@ -834,7 +834,8 @@ impl App {
                         MenuEntry::Item(MenuCommand::MoveTerminalToPanel, true),
                     ]);
                 }
-                if doc.can_lock() && doc.shows_text() {
+                // Markdown 只看预览时 `shows_text` 为假，但预览可以直接编辑，用 `edits_text`。
+                if doc.can_lock() && doc.edits_text() {
                     let command = MenuCommand::ReadOnly(!doc.is_locked());
                     menu.extend([MenuEntry::Separator, MenuEntry::Item(command, true)]);
                 }
