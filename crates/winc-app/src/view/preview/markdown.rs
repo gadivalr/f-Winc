@@ -23,6 +23,8 @@ mod toolbar;
 mod viewer;
 mod vim_caret;
 
+mod draw;
+
 use table::{draw_table_fades, draw_table_scrollbar, table_toolbar};
 
 pub(in crate::view) use viewer::draw_diagram_view;
@@ -607,6 +609,29 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                             .collect();
                         frame.stroke(&moved, *width, *color, area);
                     }
+                    // 细线（分数线、上划线）：按设备像素对齐，粗细是字体给的那个（矩形的高）。
+                    Item::Rule { rect, color, .. } => {
+                        draw::rule(frame, at(rect), *color, area);
+                    }
+                    // 字形（公式里的大运算符用字体自带的变体时）：按轮廓涂色。
+                    Item::Glyph {
+                        x,
+                        baseline,
+                        path,
+                        gid,
+                        size,
+                        color,
+                        ..
+                    } => draw::glyph(
+                        frame,
+                        path,
+                        *gid,
+                        left + x,
+                        top + baseline,
+                        *size,
+                        *color,
+                        area,
+                    ),
                     Item::Polygon { points, color, .. } => {
                         let moved: Vec<(f32, f32)> =
                             points.iter().map(|&(x, y)| (x + left, y + top)).collect();

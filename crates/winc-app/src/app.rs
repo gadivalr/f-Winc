@@ -66,7 +66,7 @@ use lifecycle::appearance::{
     editor_font_weight, font_specs, forced_theme, terminal_font_weight, ui_font_weight,
     unusable_font,
 };
-pub(crate) use lifecycle::appearance::{font_set, math_font_kind};
+pub(crate) use lifecycle::appearance::{font_set, math_font_kind, math_specs};
 pub(crate) use lifecycle::backup::{
     Prepared, prepare_restore, restore_at_launch, restore_prepared,
 };

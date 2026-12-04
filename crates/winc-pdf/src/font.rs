@@ -8,6 +8,7 @@
 #![allow(clippy::write_with_newline, reason = "los mapas del PDF van uno por línea")]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 
 use cpui_render::{FontKind, FontSet, FontSpec, GenericFamily};
@@ -99,8 +100,13 @@ pub(crate) struct Used {
 impl Used {
     /// Anota el uso del glifo `id`, que dibuja el texto `text`.
     pub(crate) fn add(&mut self, id: u16, text: &str) {
-        self.glyphs.insert(id);
+        self.add_glyph(id);
         self.unicode.entry(id).or_insert_with(|| text.to_owned());
+    }
+
+    /// Anota un glifo del que no se conoce el texto Unicode.
+    pub(crate) fn add_glyph(&mut self, id: u16) {
+        self.glyphs.insert(id);
     }
 }
 
@@ -151,6 +157,14 @@ impl Resolver {
             return Vec::new();
         };
         crate::shape::shape(&mut self.shaper, font, text)
+    }
+
+    /// Carga la fuente del archivo `path`, sin cambiarle el estilo.
+    ///
+    /// Sirve para los glifos que la maqueta identifica por su número: el archivo es exactamente
+    /// el mismo que usó la pantalla.
+    pub(crate) fn load_path(&mut self, path: &Path) -> Option<Arc<Loaded>> {
+        self.load_file(path, 400, false)
     }
 
     /// Devuelve las fuentes con las que se dibuja el texto de `kind`, en el orden en que las
@@ -313,25 +327,28 @@ impl Resolver {
     /// Carga la fuente de `spec` con el estilo pedido.
     fn load_spec(&mut self, spec: &FontSpec, weight: u16, italic: bool) -> Option<Arc<Loaded>> {
         match spec {
-            FontSpec::Path(path) => {
-                let key = Key {
-                    source: path.display().to_string(),
-                    file: true,
-                    weight,
-                    italic,
-                };
-                if let Some(found) = self.loaded.get(&key) {
-                    return Some(found.clone());
-                }
-                let loaded = Arc::new(load_bytes(std::fs::read(path).ok()?, 0)?);
-                self.loaded.insert(key, loaded.clone());
-                Some(loaded)
-            }
+            FontSpec::Path(path) => self.load_file(path, weight, italic),
             FontSpec::Name(name) => self.load_named(name, weight, italic),
             FontSpec::Generic(family) => self.load_generic(*family, weight, italic),
             // Las fuentes incrustadas en el programa no se pueden leer aquí.
             _ => None,
         }
+    }
+
+    /// Carga la fuente de un archivo; el estilo forma parte de la clave del caché.
+    fn load_file(&mut self, path: &Path, weight: u16, italic: bool) -> Option<Arc<Loaded>> {
+        let key = Key {
+            source: path.display().to_string(),
+            file: true,
+            weight,
+            italic,
+        };
+        if let Some(found) = self.loaded.get(&key) {
+            return Some(found.clone());
+        }
+        let loaded = Arc::new(load_bytes(std::fs::read(path).ok()?, 0)?);
+        self.loaded.insert(key, loaded.clone());
+        Some(loaded)
     }
 
     /// Carga la fuente de la familia `name` con el estilo pedido.

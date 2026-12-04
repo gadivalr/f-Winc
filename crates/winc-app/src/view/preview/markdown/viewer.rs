@@ -155,11 +155,13 @@ fn lay_diagram(
     let toggled = HashSet::new();
     let mut memo = Memo::default();
     let token = |kind| p.token(kind);
+    let math_specs = crate::app::math_specs(&app.config);
     let mut cx = Cx {
         frame,
         base,
         prose: PROSE_FONT,
         math_font: crate::app::math_font_kind(&app.config),
+        math_specs: &math_specs,
         token: &token,
         surface: p.editor_bg,
         accent: p.accent,
@@ -242,6 +244,28 @@ fn draw_items(
                     .collect();
                 frame.stroke(&moved, *width, *color, clip);
             }
+            Item::Rule { rect, color, .. } => {
+                let r = Rect::new(left + rect.x, top + rect.y, rect.w, rect.h);
+                crate::view::preview::markdown::draw::rule(frame, r, *color, clip);
+            }
+            Item::Glyph {
+                x,
+                baseline,
+                path,
+                gid,
+                size,
+                color,
+                ..
+            } => crate::view::preview::markdown::draw::glyph(
+                frame,
+                path,
+                *gid,
+                left + x,
+                top + baseline,
+                *size,
+                *color,
+                clip,
+            ),
             Item::Polygon { points, color, .. } => {
                 let moved: Vec<(f32, f32)> =
                     points.iter().map(|&(x, y)| (x + left, y + top)).collect();

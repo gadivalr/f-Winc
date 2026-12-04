@@ -9,7 +9,7 @@ use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_render::{Color, Font, FontKind, Frame, Rect, Stroke};
+use cpui_render::{Color, Font, FontKind, FontSpec, Frame, Rect, Stroke};
 use winc_preview::image::{Picture, Pixels};
 use winc_preview::markdown::{Alert, Align, Block, Inline, Item as ListItem, SourceMap, Style};
 use winc_syntax::TokenKind;
@@ -41,6 +41,7 @@ pub enum ImageSlot {
 mod block;
 mod code;
 mod diagram;
+mod glyph;
 mod inline;
 mod math;
 mod memo;
@@ -49,6 +50,7 @@ mod slice;
 mod table;
 mod words;
 
+pub use glyph::{glyph_mask, GlyphMask};
 pub use memo::Memo;
 pub use memo::{key as memo_key, shift};
 pub use slice::TextSlice;
@@ -284,7 +286,9 @@ impl Item {
             | Item::Code { rect, .. }
             | Item::Table { rect, .. }
             | Item::Path { rect, .. }
-            | Item::Polygon { rect, .. } => (rect.y, rect.bottom()),
+            | Item::Polygon { rect, .. }
+            | Item::Rule { rect, .. }
+            | Item::Glyph { rect, .. } => (rect.y, rect.bottom()),
         }
     }
 
@@ -304,7 +308,9 @@ impl Item {
             | Item::Code { rect, .. }
             | Item::Table { rect, .. }
             | Item::Path { rect, .. }
-            | Item::Polygon { rect, .. } => (rect.x, rect.right()),
+            | Item::Polygon { rect, .. }
+            | Item::Rule { rect, .. }
+            | Item::Glyph { rect, .. } => (rect.x, rect.right()),
         }
     }
 }
@@ -513,6 +519,38 @@ pub enum Item {
         /// 颜色。
         color: Color,
     },
+    /// 一条细线（分数线、上划线、下划线）：按字体给的粗细画。
+    ///
+    /// 屏幕上把上边缘对齐到设备像素，不足一个像素时画一个像素、把颜色的透明度按比例调低
+    /// （线不会消失，也不会比字体画的粗）；导出的 PDF 用准确的粗细 [`Rule::thickness`]。
+    Rule {
+        /// 线的范围（块内坐标）：上下边缘是准确的粗细。
+        rect: Rect,
+        /// 颜色。
+        color: Color,
+        /// 准确的粗细（逻辑像素）。
+        thickness: f32,
+    },
+    /// 字体里的一个具体字形：公式里的大运算符用字体自带的变体时画的是它。
+    ///
+    /// 字形按 `size` 的大小画，不放大：变体的高度是字体设计的，不是把字放大得来的。
+    /// 屏幕上按轮廓涂色，导出的 PDF 里按字形编号画（同一个字形，两边一样）。
+    Glyph {
+        /// 墨迹的范围（块内坐标）。
+        rect: Rect,
+        /// 字形的起点，相对顶层块左上角。
+        x: f32,
+        /// 基线，相对顶层块左上角。
+        baseline: f32,
+        /// 字体文件。
+        path: PathBuf,
+        /// 字形编号。
+        gid: u16,
+        /// 字号（逻辑像素）。
+        size: f32,
+        /// 颜色。
+        color: Color,
+    },
 }
 
 impl Item {
@@ -648,6 +686,12 @@ pub struct Cx<'a, 'f> {
     pub prose: FontKind,
     /// 数学字体：由应用配置，未指定时使用渲染层的系统数学字体。
     pub math_font: FontKind,
+    /// 数学字体的字体组（由应用配置）：用来读字体的 MATH 表（分数线粗细、上下限间距）和
+    /// 大运算符的变体。
+    ///
+    /// 空时没有可读的字体文件：分数线粗细改用测出来的减号粗细，大运算符的变体取自后备的
+    /// 数学字体（Noto Sans Math、STIX Two Math）。
+    pub math_specs: &'a [FontSpec],
     /// 返回语法标记对应的颜色，用于代码的高亮。
     pub token: &'a dyn Fn(TokenKind) -> Color,
     /// 编辑区的底色，图的填充色由它与强调色混合得到。

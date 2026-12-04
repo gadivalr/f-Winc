@@ -1,6 +1,6 @@
 //! Los parámetros de la exportación: la página, los colores y las fuentes.
 
-use cpui_render::{Color, FontKind, FontSet};
+use cpui_render::{Color, FontKind, FontSet, FontSpec};
 use winc_syntax::TokenKind;
 
 /// El tamaño del papel.
@@ -161,6 +161,9 @@ pub struct Options {
     pub prose: FontKind,
     /// El tipo de fuente de las fórmulas.
     pub math: FontKind,
+    /// El grupo de fuentes de las fórmulas: se usa para leer la tabla MATH del archivo de la
+    /// fuente (el grosor de la línea de fracción, la altura mínima de los operadores grandes).
+    pub math_specs: Vec<FontSpec>,
     /// Los colores.
     pub theme: Theme,
     /// La página.

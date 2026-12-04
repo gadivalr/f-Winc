@@ -15,6 +15,7 @@ fn options() -> Options {
         fonts,
         prose: cpui_render::FontKind::Ui,
         math: cpui_render::FontKind::Math,
+        math_specs: Vec::new(),
         theme: Theme {
             text: Color::hex(0x202020),
             muted: Color::hex(0x6b6b6b),

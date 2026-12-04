@@ -99,6 +99,7 @@ fn typeset(
             base: body,
             prose: options.prose,
             math_font: options.math,
+            math_specs: &options.math_specs,
             token: &token,
             surface: theme.surface,
             accent: theme.accent,

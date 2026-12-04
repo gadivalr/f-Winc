@@ -20,18 +20,22 @@ fn main() {
     fonts.ui = vec![FontSpec::Generic(cpui_render::GenericFamily::SansSerif)];
     fonts.mono = vec![FontSpec::Generic(cpui_render::GenericFamily::Monospace)];
     fonts.add(FontStack::monospaced(Vec::new()).weight(FontWeight(400)));
+    // La fuente de las fórmulas: Noto Sans Math tiene tabla MATH (variantes verticales,
+    // grosores de las líneas), como en la aplicación.
+    //
+    // `WINC_MATH_FONT` la cambia, para probar otras fuentes (las que no tienen MATH).
+    let math_font = std::env::var("WINC_MATH_FONT")
+        .unwrap_or_else(|_| "/usr/share/fonts/noto/NotoSansMath-Regular.ttf".to_owned());
     fonts.add(FontStack::proportional(vec![FontSpec::Path(
-        "/usr/local/share/fonts/p/PatrickHand_Regular.ttf".into(),
-    )]));
-    fonts.add(FontStack::proportional(vec![FontSpec::Path(
-        "/home/valrm/.local/share/fonts/excalifont/Excalifont-Regular.ttf".into(),
+        math_font.clone().into(),
     )]));
 
     let options = Options {
         body_size: 12.0,
         fonts,
-        prose: cpui_render::FontKind::Custom(1),
-        math: cpui_render::FontKind::Custom(2),
+        prose: cpui_render::FontKind::Ui,
+        math: cpui_render::FontKind::Custom(1),
+        math_specs: vec![FontSpec::Path(math_font.into())],
         theme: Theme {
             text: Color::hex(0x202020),
             muted: Color::hex(0x6b6b6b),

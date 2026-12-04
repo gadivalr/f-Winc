@@ -102,15 +102,15 @@ pub(crate) fn polyline(points: &[(f32, f32)]) -> Vec<Stroke> {
         .collect()
 }
 
-/// 把纵向的 `[top, top + h]`（逻辑像素）对齐到 `scale` 倍率的设备像素网格，并保证至少
-/// 盖住 1 个设备像素（`hairline` = 1/scale）：返回对齐后的 `(top, h)`。
+/// 把纵向的 `top`（逻辑像素）对齐到 `scale` 倍率的设备像素网格，高度原样带回：
+/// 返回对齐后的 `(top, h)`。
 ///
-/// 横线比 1 个设备像素细、又正好落在像素缝里时，栅格化会把它丢掉（分数线间歇消失）。
-pub(crate) fn snap_v(scale: f32, hairline: f32, top: f32, h: f32) -> (f32, f32) {
+/// 横线正好落在像素缝里时，栅格化会把它丢掉（分数线间歇消失），所以上边缘要落到网格上；
+/// 高度不再放大到至少一个设备像素——线该多细就多细，盖不满一个像素时由绘制那边
+/// 补底、按比例调低透明度（见 `Item::Rule` 的绘制）。
+pub(crate) fn snap_v(scale: f32, top: f32, h: f32) -> (f32, f32) {
     let s = scale.max(1e-3);
-    let top_px = (top * s).floor();
-    let bottom_px = (top * s + h.max(hairline) * s).ceil();
-    (top_px / s, (bottom_px - top_px) / s)
+    ((top * s).floor() / s, h)
 }
 
 /// 二次贝塞尔曲线 `a`→`b`（控制点 `c`）上的 `n + 1` 个点。
@@ -129,6 +129,7 @@ fn bezier(a: (f32, f32), c: (f32, f32), b: (f32, f32), n: usize) -> Vec<(f32, f3
 
 /// 画出高 `top`..`bottom` 的括号 `delim`：返回宽、线段和线宽（逻辑像素）。
 ///
+/// 线宽就是传入的 `t`（量出来的竖线笔画粗细），不再放大。
 /// 没有画法的括号返回 `None`，改用放大的字。
 pub(crate) fn drawn_delimiter(
     delim: &str,
@@ -190,7 +191,34 @@ pub(crate) fn drawn_delimiter(
         "\\" => vec![Stroke::Line(0.0, top, w, bottom)],
         _ => return None,
     };
-    Some((w, strokes, t * 1.2))
+    Some((w, strokes, t))
+}
+
+/// 画出积分号 `∫` 的笔画（高 `top`..`bottom`）：返回宽、线段和线宽（逻辑像素）。
+///
+/// 字体没有纵向变体时的画法：一条从上往左下斜的曲线，上下各带一小段横的衬线
+/// （和字体里的积分号一个样子）。线宽是传入的 `t`（字体的竖线笔画粗细）。
+pub(crate) fn drawn_integral(top: f32, bottom: f32, s: f32, t: f32) -> (f32, Vec<Stroke>, f32) {
+    let h = bottom - top;
+    let w = (s * 0.42).min(h * 0.5);
+    // 曲线：从右上到左下，中间弯得慢些。
+    let mut points = bezier(
+        (w * 0.82, top),
+        (w * 0.62, top + h * 0.16),
+        (w * 0.54, top + h * 0.42),
+        12,
+    );
+    points.extend(bezier(
+        (w * 0.54, top + h * 0.42),
+        (w * 0.46, top + h * 0.70),
+        (w * 0.30, bottom),
+        12,
+    ));
+    let mut strokes = polyline(&points);
+    // 上下的小横衬线。
+    strokes.push(Stroke::Line(w * 0.78, top, w, top));
+    strokes.push(Stroke::Line(0.0, bottom, w * 0.34, bottom));
+    (w, strokes, t)
 }
 
 /// `\color` 写的颜色：常见的名字和 `#rrggbb`。
@@ -244,16 +272,19 @@ mod tests {
         assert_eq!(letter('Γ', Font::Roman), 'Γ');
     }
 
-    /// 横线对齐到设备像素网格后：上边缘落在网格上，高度不低于 1 个设备像素。
+    /// 横线对齐到设备像素网格后：上边缘落在网格上，高度原样返回（不足一个设备像素时
+    /// 也不放大，补底是绘制那边的事）。
     #[test]
-    fn snap_v_aligns_to_the_device_grid_and_keeps_one_pixel() {
+    fn snap_v_aligns_the_top_edge_and_keeps_the_exact_height() {
         for (scale, top, h) in [(1.0, 23.1152, 0.8), (1.0, -4.4, 0.7), (2.0, 10.3, 0.4), (2.0, 7.77, 0.5), (3.0, 0.13, 0.2)] {
-            let hairline = 1.0 / scale;
-            let (y, height) = snap_v(scale, hairline, top, h);
+            let (y, height) = snap_v(scale, top, h);
             assert_eq!((y * scale).fract(), 0.0, "scale {scale} 上边缘 {y} 未对齐");
-            assert!(height * scale >= 1.0, "scale {scale} 高 {height} < 1 px de dispositivo");
-            assert!(height >= h, "scale {scale} 高 {height} 变小了");
+            assert_eq!(height, h, "scale {scale} 高度应原样返回");
             assert!(y <= top + 1e-4, "scale {scale} 上边缘 {y} 不应高于原来的 {top}");
         }
+        // 高度比一个设备像素还细时同样原样带回。
+        let (y, height) = snap_v(2.0, 3.3, 0.2);
+        assert_eq!((y * 2.0).fract(), 0.0);
+        assert_eq!(height, 0.2);
     }
 }

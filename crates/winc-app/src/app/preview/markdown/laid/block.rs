@@ -100,12 +100,14 @@ pub(super) fn with_cx<R>(
     let image_path =
         |url: &str| crate::app::preview::markdown::image_path(doc.as_deref(), url, remote);
     let token = |kind| p.token(kind);
+    let math_specs = crate::app::math_specs(&app.config);
     let markdown = &mut app.preview.markdown;
     let mut cx = Cx {
         frame,
         base: key.base,
         prose: PROSE_FONT,
         math_font: crate::app::math_font_kind(&app.config),
+        math_specs: &math_specs,
         token: &token,
         surface: p.editor_bg,
         accent: p.accent,

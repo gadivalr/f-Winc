@@ -3606,12 +3606,15 @@ name = "winc-typeset"
 version = "0.0.0"
 dependencies = [
  "cpui-render",
+ "fontdb",
  "icu_segmenter",
+ "ttf-parser",
  "winc-core",
  "winc-emoji",
  "winc-i18n",
  "winc-preview",
  "winc-syntax",
+ "zeno",
 ]
 
 [[package]]

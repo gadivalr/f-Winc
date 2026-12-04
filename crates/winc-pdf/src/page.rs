@@ -72,6 +72,32 @@ fn moved(item: Item, dy: f32) -> Item {
             color,
             span,
         },
+        Item::Glyph {
+            rect,
+            x,
+            baseline,
+            path,
+            gid,
+            size,
+            color,
+        } => Item::Glyph {
+            rect: shifted(rect, dy),
+            x,
+            baseline: baseline + dy,
+            path,
+            gid,
+            size,
+            color,
+        },
+        Item::Rule {
+            rect,
+            color,
+            thickness,
+        } => Item::Rule {
+            rect: shifted(rect, dy),
+            color,
+            thickness,
+        },
         Item::Fill {
             rect,
             color,

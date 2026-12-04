@@ -357,6 +357,27 @@ fn draw_card_items(
                     .collect();
                 frame.stroke(&moved, *width, *color, clip);
             }
+            Item::Rule { rect, color, .. } => {
+                crate::view::preview::markdown::draw::rule(frame, at(rect), *color, clip);
+            }
+            Item::Glyph {
+                x,
+                baseline,
+                path,
+                gid,
+                size,
+                color,
+                ..
+            } => crate::view::preview::markdown::draw::glyph(
+                frame,
+                path,
+                *gid,
+                left + x,
+                top + baseline,
+                *size,
+                *color,
+                clip,
+            ),
             Item::Polygon { points, color, .. } => {
                 let moved: Vec<(f32, f32)> =
                     points.iter().map(|&(x, y)| (x + left, y + top)).collect();

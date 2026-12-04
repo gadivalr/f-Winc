@@ -13,6 +13,7 @@
 //!     fonts: Default::default(),
 //!     prose: cpui_render::FontKind::Ui,
 //!     math: cpui_render::FontKind::Math,
+//!     math_specs: Vec::new(),
 //!     theme: Theme {
 //!         text: cpui_render::Color::hex(0x202020),
 //!         muted: cpui_render::Color::hex(0x808080),

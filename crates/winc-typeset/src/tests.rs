@@ -1,7 +1,9 @@
 //! 排版的测试：折行、标题、表格、任务列表、代码块和链接排出的项。
 
 use super::*;
+use crate::math::font::MathFont;
 use cpui_render::{FontSet, FontSpec, Renderer};
+use std::path::Path;
 
 /// 正文颜色。
 const TEXT: Color = Color::hex(0x202020);
@@ -39,6 +41,21 @@ fn lay_in_with_math_font(
     bleed: (f32, f32),
     math_font: FontKind,
 ) -> Vec<(Out, f32)> {
+    lay_in_with(renderer, markdown, width, images, bleed, math_font, &[], 16.0)
+}
+
+/// 同 [`lay_in`]，另指定公式字体的文件组（读 MATH 表用）和正文字号。
+#[allow(clippy::too_many_arguments)]
+fn lay_in_with(
+    renderer: &mut Renderer,
+    markdown: &str,
+    width: f32,
+    images: &HashMap<PathBuf, ImageSlot>,
+    bleed: (f32, f32),
+    math_font: FontKind,
+    math_specs: &[FontSpec],
+    base: f32,
+) -> Vec<(Out, f32)> {
     let parsed = winc_preview::markdown::parse(markdown);
     let toggled = HashSet::new();
     let mut memo = Memo::default();
@@ -47,9 +64,10 @@ fn lay_in_with_math_font(
         let accent = Color::hex(0x3574f0);
         let mut cx = Cx {
             frame,
-            base: 16.0,
+            base,
             prose: FontKind::Ui,
             math_font,
+            math_specs,
             token: &|_| TOKEN,
             surface: Color::hex(0xffffff),
             accent,
@@ -557,9 +575,10 @@ fn thai_paragraphs_wrap_between_words() {
 /// 公式字号：正文 16 乘上 math 模块的 SCALE（1.1）。
 const MATH_SIZE: f32 = 16.0 * 1.1;
 
-/// 分数线：粗细不低于 1 个设备像素（scale 1 和 2 都测），宽盖住分子、分母的文字。
+/// 分数线：画成一条 `Item::Rule`（粗细来自公式字体，见下面的 MATH 表测试），宽盖住
+/// 分子、分母的文字。
 #[test]
-fn fraction_bar_is_at_least_one_device_pixel_and_covers_the_content() {
+fn fraction_bar_is_drawn_as_a_rule_and_covers_the_content() {
     for scale in [1.0, 2.0] {
         let fonts = FontSet::default();
         let mut renderer =
@@ -568,20 +587,16 @@ fn fraction_bar_is_at_least_one_device_pixel_and_covers_the_content() {
         for md in ["$$\\frac{a}{b}$$", "$$\\frac{aaaa}{bbbb}$$"] {
             let laid = lay_in(&mut renderer, md, 600.0, &HashMap::new(), (0.0, 0.0));
             let items = &laid[0].0.items;
-            let bars: Vec<Rect> = items
+            let bars: Vec<(Rect, f32)> = items
                 .iter()
                 .filter_map(|i| match i {
-                    Item::Fill { rect, .. } => Some(*rect),
+                    Item::Rule { rect, thickness, .. } => Some((*rect, *thickness)),
                     _ => None,
                 })
                 .collect();
             assert_eq!(bars.len(), 1, "{md}（scale {scale}）：应只有一条分数线");
-            let bar = bars[0];
-            assert!(
-                bar.h * scale >= 1.0,
-                "{md}（scale {scale}）：分数线高 {:.2}，应不低于 1 px de dispositivo",
-                bar.h
-            );
+            let (bar, thickness) = bars[0];
+            assert_eq!(bar.h, thickness, "{md}：Rule 的粗细就是范围的高度");
             let texts: Vec<(f32, Font, String)> = items
                 .iter()
                 .filter_map(|i| match i {
@@ -603,7 +618,7 @@ fn fraction_bar_is_at_least_one_device_pixel_and_covers_the_content() {
                 }
             });
         }
-        // 行内公式里分数线同样不低于 1 个设备像素。
+        // 行内公式里分数线同样是一条 Rule。
         let laid = lay_in(
             &mut renderer,
             "$x + \\frac{a}{b}$",
@@ -611,22 +626,21 @@ fn fraction_bar_is_at_least_one_device_pixel_and_covers_the_content() {
             &HashMap::new(),
             (0.0, 0.0),
         );
-        let bars: Vec<Rect> = laid[0]
+        let bars: Vec<f32> = laid[0]
             .0
             .items
             .iter()
             .filter_map(|i| match i {
-                Item::Fill { rect, .. } => Some(*rect),
+                Item::Rule { thickness, .. } => Some(*thickness),
                 _ => None,
             })
             .collect();
         assert_eq!(bars.len(), 1);
-        assert!(bars[0].h * scale >= 1.0, "行内分数线高 {:.2}", bars[0].h);
+        assert!(bars[0] > 0.0, "行内分数线粗细 {:.2}", bars[0]);
     }
 }
 
-/// 比内容高的括号画成矢量描边：线宽固定在 1 px 左右（不低于 1 个设备像素、不随高度
-/// 变粗变宽）；不比内容高时仍用原来的字。
+/// 比内容高的括号画成矢量描边：线宽固定（不随高度变粗变宽）；不比内容高时仍用原来的字。
 #[test]
 fn stretched_delimiters_are_vector_strokes_not_scaled_glyphs() {
     // 双层分式：括号比字高很多。
@@ -641,10 +655,10 @@ fn stretched_delimiters_are_vector_strokes_not_scaled_glyphs() {
         .collect();
     assert_eq!(paths.len(), 2, "左右括号都应画成描边，画成了 {} 条", paths.len());
     for (rect, width) in &paths {
-        // scale = 1：线宽 1.2 左右，且不低于 1 px。
+        // scale = 1：线宽固定，不随高度放大。
         assert!(
-            *width >= 1.0 && *width <= MATH_SIZE * 0.15,
-            "描边线宽 {width} 应固定在 1 px 左右，不随高度放大"
+            *width <= MATH_SIZE * 0.15,
+            "描边线宽 {width} 不应随高度放大"
         );
         assert!(
             rect.w / rect.h < 0.4,
@@ -713,44 +727,626 @@ fn line_break_dimension_adds_the_requested_space_between_rows() {
     );
 }
 
-/// display 的 `∫` 放大到约 2.5 倍公式字号（字体没有 MATH 变体时用字号代替），
-/// 上下标从它的右端再往右挪（斜体校正）。
-#[test]
-fn display_integral_is_large_and_its_limits_get_italic_correction() {
+/// 这台机器上带 MATH 表的数学字体；没有时按字体缺省的做法跳过。
+const NOTO_MATH: &str = "/usr/share/fonts/noto/NotoSansMath-Regular.ttf";
+
+/// 排一条 display 的积分公式（用 Noto Sans Math），返回排出来的项。
+fn lay_integral(markdown: &str) -> Vec<Item> {
+    let specs = [FontSpec::Path(NOTO_MATH.into())];
     let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
-    let laid = lay_in(
+    let laid = lay_in_with(
         &mut renderer,
-        "$$\\int_0^2 f(x)\\,dx$$",
+        markdown,
         600.0,
         &HashMap::new(),
         (0.0, 0.0),
+        FontKind::Math,
+        &specs,
+        16.0,
     );
-    let items = &laid[0].0.items;
-    let integral = items
-        .iter()
-        .find_map(|i| match i {
-            Item::Text { x, text, font, .. } if text.as_ref() == "∫" => Some((*x, font.size)),
-            _ => None,
-        })
-        .expect("应有 ∫");
-    assert!(
-        integral.1 > MATH_SIZE * 2.2,
-        "display 的 ∫ 字号应约 2.5×{MATH_SIZE}：{}",
-        integral.1
-    );
-    let sup = items
-        .iter()
-        .find_map(|i| match i {
-            Item::Text { x, text, .. } if text.as_ref() == "2" => Some(*x),
-            _ => None,
-        })
-        .expect("应有上标 2");
+    laid[0].0.items.clone()
+}
+
+/// 文字在公式字体里的墨迹范围：基线上下各多少像素。
+fn ink_around(renderer: &mut Renderer, font: Font, text: &str) -> (f32, f32) {
+    let mut out = (0.0f32, 0.0f32);
     renderer.draw(|frame| {
-        let w = frame.measure(Font::new(FontKind::Math, integral.1), "∫");
-        assert!(
-            sup >= integral.0 + w + 0.5,
-            "上标 {sup} 应在 ∫ 右端（{:.1}+{w:.1}）之右，带斜体校正",
-            integral.0
-        );
+        for c in text.chars() {
+            if let Some((above, below)) = frame.ink(font, c) {
+                out.0 = out.0.max(above);
+                out.1 = out.1.max(below);
+            }
+        }
     });
+    out
+}
+
+/// 布局里的一个大运算符字形。
+struct GlyphItem {
+    /// 字体文件。
+    path: PathBuf,
+    /// 字形编号。
+    gid: u16,
+    /// 字号。
+    size: f32,
+    /// 基线（块内坐标）。
+    baseline: f32,
+    /// 起点（块内坐标）。
+    x: f32,
+}
+
+/// 布局里的一个文字项。
+struct TextItem {
+    /// 横坐标（块内坐标）。
+    x: f32,
+    /// 基线（块内坐标）。
+    baseline: f32,
+    /// 字号。
+    size: f32,
+    /// 文字。
+    text: String,
+}
+
+/// 排出来的积分公式：大运算符的字形、上下标和被积函数。
+struct Integral {
+    /// 运算符的字形。
+    glyph: GlyphItem,
+    /// 上标。
+    sup: TextItem,
+    /// 下标。
+    sub: TextItem,
+    /// 被积函数。
+    body: TextItem,
+}
+
+/// 在排出来的项里找积分公式的各部分：`sup` 和 `sub` 是上下标的文字，`body` 是被积函数。
+fn find_integral(items: &[Item], sup: &str, sub: &str, body: &str) -> Integral {
+    let glyph = items
+        .iter()
+        .find_map(|i| match i {
+            Item::Glyph {
+                path,
+                gid,
+                size,
+                baseline,
+                x,
+                ..
+            } => Some(GlyphItem {
+                path: path.clone(),
+                gid: *gid,
+                size: *size,
+                baseline: *baseline,
+                x: *x,
+            }),
+            _ => None,
+        })
+        .expect("display 的大运算符应画成字形");
+    let text = |needle: &str| {
+        items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text {
+                    x,
+                    baseline,
+                    text,
+                    font,
+                    ..
+                } if text.as_ref() == needle => Some(TextItem {
+                    x: *x,
+                    baseline: *baseline,
+                    size: font.size,
+                    text: text.to_string(),
+                }),
+                _ => None,
+            })
+            .unwrap_or_else(|| {
+                let all: Vec<String> = items
+                    .iter()
+                    .filter_map(|i| match i {
+                        Item::Text { text, .. } => Some(text.to_string()),
+                        _ => None,
+                    })
+                    .collect();
+                panic!("应有文字 {needle}；排出来的是：{all:?}")
+            })
+    };
+    Integral {
+        glyph,
+        sup: text(sup),
+        sub: text(sub),
+        body: text(body),
+    }
+}
+
+/// display 的 `∫` 用字体 MATH 表里的纵向变体：高度不小于 `DisplayOperatorMinHeight`，
+/// 按原字号画（不放大）。
+#[test]
+fn display_integral_uses_the_math_vertical_variant() {
+    if !Path::new(NOTO_MATH).exists() {
+        return;
+    }
+    let Some(font) = MathFont::open(&FontSpec::Path(NOTO_MATH.into())) else {
+        return;
+    };
+    let min = font
+        .params
+        .display_operator_min_height
+        .expect("Noto Sans Math 有 DisplayOperatorMinHeight");
+    let items = lay_integral("$$\\int_0^2 1$$");
+    let integral = find_integral(&items, "2", "0", "1");
+    // El glifo dibujado es la variante vertical que cumple la altura mínima.
+    let variants = font.variants('∫');
+    let expected = variants
+        .iter()
+        .find(|v| v.height >= min)
+        .expect("∫ 应有够高的纵向变体");
+    assert_eq!(
+        integral.glyph.gid, expected.gid,
+        "应画高度够大的那个变体"
+    );
+    // Su tinta llega a la altura mínima.
+    let (_, _, _, height) = font.ink(integral.glyph.gid).expect("变体有墨迹");
+    assert!(
+        height >= min - 0.001,
+        "变体的高 {height} 应不小于 {min} em"
+    );
+    // El tamaño es el de la fórmula: la variante se dibuja a su tamaño, sin escalar.
+    assert!(
+        (integral.glyph.size - MATH_SIZE).abs() < 0.01,
+        "变体应按 {MATH_SIZE} 画，不是放大：{}",
+        integral.glyph.size
+    );
+}
+
+/// display 的积分号旁边，上下标都贴着运算符的墨迹：左边离墨迹的边不到 0,15 em。
+///
+/// La fuente con MATH 表 y kerns pone el límite en el avance del glifo; Noto Sans Math
+/// no trae `MathKernInfo`, así que el límite se pega al borde de la tinta en su franja.
+#[test]
+fn integral_limits_hug_the_ink_of_the_operator() {
+    if !Path::new(NOTO_MATH).exists() {
+        return;
+    }
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    for (op, sup_tex, sup, sub) in [
+        ("\\int", "\\infty", "∞", "0"),
+        ("\\oint", "C", "𝐶", "0"),
+        ("\\iint", "D", "𝐷", "0"),
+    ] {
+        let items = lay_integral(&format!("$${op}_{{{sub}}}^{{{sup_tex}}}1$$"));
+        let integral = find_integral(&items, sup, sub, "1");
+        let size = integral.glyph.size;
+        let Some(font) = MathFont::open(&FontSpec::Path(integral.glyph.path.clone())) else {
+            continue;
+        };
+        for (limit, above) in [(&integral.sup, true), (&integral.sub, false)] {
+            // La franja del límite, en el sistema del glifo del operador.
+            let (asc, desc) = ink_around(
+                &mut renderer,
+                Font::new(FontKind::Math, limit.size),
+                &limit.text,
+            );
+            let top = (limit.baseline - asc - integral.glyph.baseline) / size;
+            let bottom = (limit.baseline + desc - integral.glyph.baseline) / size;
+            let edge = font
+                .ink_right_in_band(integral.glyph.gid, top, bottom)
+                .unwrap_or_else(|| panic!("{op} 的{} 那一段没有墨迹", limit.text));
+            // El borde izquierdo del límite, desde el origen del glifo.
+            let left = (limit.x - integral.glyph.x) / size;
+            assert!(
+                (left - edge).abs() < 0.15,
+                "{op} 的{} 应贴着墨迹（边在 {edge:.3} em，落在 {left:.3} em）",
+                if above { "上标" } else { "下标" }
+            );
+        }
+    }
+}
+
+/// 带上下标的积分号后面，被积函数紧接着开始：离运算符盒子的右边不到 0,2 em。
+///
+/// El ancho de la caja lleva el `SpaceAfterScript` de la fuente; después va el espacio
+/// fino de la categoría (operador → 普通项).
+#[test]
+fn the_integrand_starts_right_after_the_limits() {
+    if !Path::new(NOTO_MATH).exists() {
+        return;
+    }
+    let Some(font) = MathFont::open(&FontSpec::Path(NOTO_MATH.into())) else {
+        return;
+    };
+    let after = font.params.space_after_script.unwrap_or(0.04);
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let items = lay_integral("$$\\int_0^\\infty 1$$");
+    let integral = find_integral(&items, "∞", "0", "1");
+    let size = integral.glyph.size;
+    // El borde derecho del último límite (el de la tinta, con su ancho).
+    let mut right = 0.0f32;
+    for limit in [&integral.sup, &integral.sub] {
+        let mut width = 0.0f32;
+        renderer.draw(|frame| {
+            width = frame.measure(Font::new(FontKind::Math, limit.size), &limit.text);
+        });
+        right = right.max(limit.x + width);
+    }
+    // Y el integrando.
+    let gap = (integral.body.x - right) / size;
+    assert!(
+        gap < 0.2 + after,
+        "被积函数应紧跟上限（离 {} em 的边 {} em）",
+        right / size,
+        gap
+    );
+}
+
+/// Noto Sans Math 的 MATH 表给出分数线粗细 0.071 em：`Item::Rule` 的 thickness 就是
+/// 0.071 × 公式字号，不是后备的 0.04 em。
+#[test]
+fn fraction_bar_uses_the_math_table_thickness() {
+    if !Path::new(NOTO_MATH).exists() {
+        return;
+    }
+    let specs = [FontSpec::Path(NOTO_MATH.into())];
+    for scale in [1.0, 2.0] {
+        for base in [14.0, 20.0] {
+            let fonts = FontSet::default();
+            let mut renderer = Renderer::offscreen_with(
+                800.0,
+                600.0,
+                scale,
+                Color::hex(0xffffff),
+                &fonts,
+            )
+            .unwrap();
+            let laid = lay_in_with(
+                &mut renderer,
+                "$$\\frac{a}{b}$$",
+                600.0,
+                &HashMap::new(),
+                (0.0, 0.0),
+                FontKind::Math,
+                &specs,
+                base,
+            );
+            let rules: Vec<f32> = laid[0]
+                .0
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Rule { thickness, .. } => Some(*thickness),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(rules.len(), 1, "base {base}：应只有一条分数线");
+            let size = base * 1.1;
+            let expected = 0.071 * size;
+            assert!(
+                (rules[0] - expected).abs() < 0.01 * size,
+                "scale {scale}、base {base}：分数线粗细 {:.3} 应为 MATH 表的 {expected:.3}",
+                rules[0]
+            );
+        }
+    }
+}
+
+/// El `\partial` sale de la fuente elegida si la tiene; si no, de la de respaldo.
+#[test]
+fn the_partial_falls_back_only_when_the_chosen_font_lacks_it() {
+    let Some(partial) =
+        MathFont::open(&FontSpec::Name(crate::math::PARTIAL_FONT.to_owned()))
+    else {
+        return; // 没装后备字体：没有可测的。
+    };
+    // Una fuente sin ∂ (Patrick Hand): el ∂ sale del contorno de la de respaldo.
+    const PATRICK_HAND: &str = "/usr/local/share/fonts/p/PatrickHand_Regular.ttf";
+    if Path::new(PATRICK_HAND).exists() {
+        let specs = [FontSpec::Path(PATRICK_HAND.into())];
+        let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+        let laid = lay_in_with(
+            &mut renderer,
+            "$$\\partial x$$",
+            600.0,
+            &HashMap::new(),
+            (0.0, 0.0),
+            FontKind::Math,
+            &specs,
+            16.0,
+        );
+        let paths: Vec<PathBuf> = laid[0]
+            .0
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Glyph { path, .. } => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            paths,
+            vec![partial.path.clone()],
+            "没有 ∂ 的字体应用后备字体画 ∂"
+        );
+    }
+    // Noto Sans Math 有 ∂: sale como texto de la fuente elegida, no de la de respaldo.
+    if Path::new(NOTO_MATH).exists() {
+        let specs = [FontSpec::Path(NOTO_MATH.into())];
+        let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+        let laid = lay_in_with(
+            &mut renderer,
+            "$$\\partial x$$",
+            600.0,
+            &HashMap::new(),
+            (0.0, 0.0),
+            FontKind::Math,
+            &specs,
+            16.0,
+        );
+        assert!(
+            laid[0]
+                .0
+                .items
+                .iter()
+                .all(|item| !matches!(item, Item::Glyph { .. })),
+            "有 ∂ 的字体不该换字体画"
+        );
+        assert!(
+            laid[0].0.items.iter().any(|item| matches!(
+                item,
+                Item::Text { text, .. } if text.as_ref() == "∂"
+            )),
+            "应有基准字体的 ∂ 文字项"
+        );
+    }
+}
+
+/// 没有 MATH 表的字体（手写体的 `post` 下划线粗细只是 0,005 em 的占位值）：
+/// 分数线按字体的笔画粗细画，不按那个占位值。
+#[test]
+fn the_fraction_rule_follows_the_font_strokes_without_a_math_table() {
+    const EXCALIFONT: &str = "/home/valrm/.local/share/fonts/excalifont/Excalifont-Regular.ttf";
+    if !Path::new(EXCALIFONT).exists() {
+        return;
+    }
+    let Some(font) = MathFont::open(&FontSpec::Path(EXCALIFONT.into())) else {
+        return;
+    };
+    assert!(
+        !font.has_math(),
+        "Excalifont 没有 MATH 表，正要测这个"
+    );
+    let post = font.underline_thickness.unwrap_or(1.0);
+    assert!(
+        post < 0.02,
+        "Excalifont 的 post 下划线粗细 {post} 应是占位值"
+    );
+    let stem_em = font
+        .glyph_id('l')
+        .and_then(|gid| font.stem_thickness(gid))
+        .expect("l 有笔画");
+    let specs = [FontSpec::Path(EXCALIFONT.into())];
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let laid = lay_in_with(
+        &mut renderer,
+        "$$\\frac{a}{b}$$",
+        600.0,
+        &HashMap::new(),
+        (0.0, 0.0),
+        FontKind::Math,
+        &specs,
+        16.0,
+    );
+    let thickness: Vec<f32> = laid[0]
+        .0
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Rule { thickness, .. } => Some(*thickness),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thickness.len(), 1, "应有一条分数线：{thickness:?}");
+    let expected = stem_em * MATH_SIZE;
+    assert!(
+        (thickness[0] - expected).abs() < 0.01 * MATH_SIZE,
+        "分数线粗细 {} 应按笔画粗细 {expected:.3}，不是占位值 {}",
+        thickness[0],
+        post * MATH_SIZE
+    );
+}
+
+/// 高括号描边的粗细是字体里竖笔画的粗细（量「l」的笔画，不是它的外框宽度），
+/// 与分数线粗细（0.071 em）不同。
+#[test]
+fn delimiter_stroke_uses_the_tall_stem_thickness() {
+    if !Path::new(NOTO_MATH).exists() {
+        return;
+    }
+    let Some(font) = MathFont::open(&FontSpec::Path(NOTO_MATH.into())) else {
+        return;
+    };
+    let gid = font.glyph_id('l').expect("Noto Sans Math 有 l");
+    let stem_em = font.stem_thickness(gid).expect("l 有笔画");
+    let specs = [FontSpec::Path(NOTO_MATH.into())];
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let laid = lay_in_with(
+        &mut renderer,
+        "$$\\left(\\frac{\\frac{a}{b}}{c}\\right)$$",
+        600.0,
+        &HashMap::new(),
+        (0.0, 0.0),
+        FontKind::Math,
+        &specs,
+        16.0,
+    );
+    let paths: Vec<f32> = laid[0]
+        .0
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Path { width, .. } => Some(*width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 2, "左右括号都应画成描边：{paths:?}");
+    let size = MATH_SIZE;
+    let stem = stem_em * size;
+    for width in &paths {
+        assert!(
+            (*width - stem).abs() < 0.01 * size,
+            "描边线宽 {width} 应为 l 的笔画粗细 {stem:.3}"
+        );
+    }
+    // 竖线的粗细与分数线（0.071 em）确实不同，测的不是一个值。
+    assert!(
+        (stem_em - 0.071).abs() > 0.01,
+        "l 的笔画粗细 {stem_em} 应与分数线粗细（0.071 em）可区分"
+    );
+}
+
+/// 「l」的外框很宽的字体（手写体的弯钩）：括号和竖线的描边仍然按笔画粗细画，
+/// 不按外框宽度画（否则会粗三倍）。
+#[test]
+fn a_wide_l_does_not_make_the_delimiters_thick() {
+    const PATRICK_HAND: &str = "/usr/local/share/fonts/p/PatrickHand_Regular.ttf";
+    if !Path::new(PATRICK_HAND).exists() {
+        return;
+    }
+    let Some(font) = MathFont::open(&FontSpec::Path(PATRICK_HAND.into())) else {
+        return;
+    };
+    let gid = font.glyph_id('l').expect("Patrick Hand 有 l");
+    let (x_min, _, box_width, _) = font.ink(gid).expect("l 有轮廓");
+    assert!(
+        x_min >= 0.0,
+        "Patrick Hand 的 l 应有墨迹"
+    );
+    let stem_em = font.stem_thickness(gid).expect("l 有笔画");
+    // 外框宽，笔画窄：两者差得很远，正是这个坑。
+    assert!(
+        box_width > stem_em * 2.0,
+        "Patrick Hand 的 l 外框 {box_width} 应比笔画 {stem_em} 宽得多"
+    );
+    let specs = [FontSpec::Path(PATRICK_HAND.into())];
+    let mut renderer = Renderer::offscreen(800.0, 600.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let laid = lay_in_with(
+        &mut renderer,
+        "$$\\left|\\frac{a}{b}\\right|$$",
+        600.0,
+        &HashMap::new(),
+        (0.0, 0.0),
+        FontKind::Math,
+        &specs,
+        16.0,
+    );
+    let paths: Vec<f32> = laid[0]
+        .0
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Path { width, .. } => Some(*width),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 2, "两根竖线都应画成描边：{paths:?}");
+    let expected = stem_em * MATH_SIZE;
+    for width in &paths {
+        assert!(
+            (*width - expected).abs() < 0.01 * MATH_SIZE,
+            "描边线宽 {width} 应为 l 的笔画粗细 {expected:.3}，不是外框 {box_width:.3}"
+        );
+    }
+}
+
+/// 没有哪条线比它的理论粗细多出半个设备像素：scale 1、2，字号 14、20 都查一遍。
+///
+/// 各条线的理论值按字体的 MATH 表和 `post` 算：分数线、上划线、下划线是各自的常数，
+/// 框和帽子是通用线粗（`post` 的下划线粗细），描边括号是「l」的墨迹宽度。
+#[test]
+fn no_rule_exceeds_its_theoretical_thickness() {
+    if !Path::new(NOTO_MATH).exists() {
+        return;
+    }
+    let Some(font) = MathFont::open(&FontSpec::Path(NOTO_MATH.into())) else {
+        return;
+    };
+    let post = font.underline_thickness.unwrap_or(0.04);
+    let stem = font
+        .glyph_id('l')
+        .and_then(|gid| font.stem_thickness(gid))
+        .unwrap_or(0.0);
+    let rules_theory = [
+        font.params.fraction_rule_thickness,
+        font.params.overbar_rule_thickness.or(Some(post)),
+        font.params.underbar_rule_thickness.or(Some(post)),
+    ];
+    // 根号的主线、根号的斜线（1.9 倍）、框、帽子（各一段通用线粗）、左右描边括号。
+    let generic = font
+        .params
+        .radical_rule_thickness
+        .map(|t| (t, t * 1.9))
+        .unwrap_or((0.04, 0.076));
+    let paths_theory = [
+        (generic.0, generic.1),
+        (post, post),
+        (post, post),
+        (stem, stem),
+        (stem, stem),
+    ];
+    let specs = [FontSpec::Path(NOTO_MATH.into())];
+    for scale in [1.0, 2.0] {
+        for base in [14.0, 20.0] {
+            let fonts = FontSet::default();
+            let mut renderer = Renderer::offscreen_with(
+                800.0,
+                600.0,
+                scale,
+                Color::hex(0xffffff),
+                &fonts,
+            )
+            .unwrap();
+            let laid = lay_in_with(
+                &mut renderer,
+                "$$\\frac{a}{b}\\sqrt{x+y}\\bar{x}\\underline{x}\\boxed{x}\\hat{x}\\left(\\frac{\\frac{a}{b}}{c}\\right)$$",
+                900.0,
+                &HashMap::new(),
+                (0.0, 0.0),
+                FontKind::Math,
+                &specs,
+                base,
+            );
+            let size = base * 1.1;
+            let room = 0.5 / scale;
+            for (thickness, theory) in laid[0]
+                .0
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Rule { thickness, .. } => Some(*thickness),
+                    _ => None,
+                })
+                .zip(rules_theory.iter())
+            {
+                let theory = theory.unwrap_or(0.04) * size;
+                assert!(
+                    thickness <= theory + room,
+                    "scale {scale}、base {base}：线粗 {thickness:.3} 超过理论值 {theory:.3}"
+                );
+            }
+            for width in laid[0]
+                .0
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Path { width, .. } => Some(*width),
+                    _ => None,
+                })
+            {
+                assert!(
+                    paths_theory
+                        .iter()
+                        .any(|(low, high)| width >= low * size - room && width <= high * size + room),
+                    "scale {scale}、base {base}：线宽 {width:.3} 不在理论粗细里（{paths_theory:?} × {size}）"
+                );
+            }
+        }
+    }
 }

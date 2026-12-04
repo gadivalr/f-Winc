@@ -178,6 +178,17 @@ impl Resources {
         }
     }
 
+    /// Anota el uso de un glifo identificado solo por su número.
+    fn use_glyph_id(&mut self, loaded: &Arc<Loaded>, glyph: u16) {
+        if let Some(entry) = self
+            .fonts
+            .iter_mut()
+            .find(|entry| Arc::ptr_eq(&entry.loaded, loaded))
+        {
+            entry.used.add_glyph(glyph);
+        }
+    }
+
     /// El nombre de la imagen de `path` en el PDF; la añade si no estaba.
     fn image(&mut self, path: &Path, data: ImageData) -> String {
         if let Some(found) = self.images.iter().find(|entry| entry.path == path) {
@@ -242,6 +253,8 @@ pub(crate) fn build(
     for item in &page.items {
         match item {
             Item::Text { .. } => text(item, options, geometry, resolver, resources, &mut out),
+            Item::Glyph { .. } => glyph_item(item, geometry, resolver, resources, &mut out),
+            Item::Rule { .. } => rule(item, geometry, resources, &mut out),
             Item::Fill { .. } | Item::Corners { .. } => {
                 shape(item, geometry, resources, &mut out)
             }
@@ -332,6 +345,53 @@ fn text(
     let pieces = pieces(&face, &chain, resolver, text, advances, size, geometry);
     show(&pieces, text, size, resources, out);
     out.push_str("ET\nQ\n");
+}
+
+/// Escribe un glifo que la maqueta identifica por su número en un archivo de fuente concreto.
+fn glyph_item(
+    item: &Item,
+    geometry: &Geometry,
+    resolver: &mut Resolver,
+    resources: &mut Resources,
+    out: &mut String,
+) {
+    let Item::Glyph {
+        x,
+        baseline,
+        path,
+        gid,
+        size,
+        color,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let size = *size * geometry.scale;
+    if size <= 0.0 {
+        return;
+    }
+    // Si el archivo ya no está, el glifo se salta igual que una imagen que no se puede leer.
+    let Some(loaded) = resolver.load_path(path) else {
+        return;
+    };
+    let name = resources.font(&loaded);
+    resources.use_glyph_id(&loaded, *gid);
+    // En la segunda pasada el número ya es el del subconjunto que se incrusta.
+    let gid = resources.gid(&loaded, *gid);
+    out.push_str("q\n");
+    if let Some(state) = resources.state(color.a) {
+        let _ = write!(out, "/{state} gs\n");
+    }
+    let _ = write!(
+        out,
+        "{} {} {} rg\nBT\n/{name} {size} Tf\n1 0 0 1 {} {} Tm\n<{gid:04X}> Tj\nET\nQ\n",
+        color.r,
+        color.g,
+        color.b,
+        geometry.x(*x),
+        geometry.y(*baseline)
+    );
 }
 
 /// Un glifo que se dibuja: la fuente, su número y el texto que dibuja.
@@ -614,6 +674,31 @@ fn show(
         let _ = write!(out, "[{}] TJ\n", parts.join(" "));
         start = end;
     }
+}
+
+/// Rellena una línea fina con el grosor exacto que calculó la maqueta.
+fn rule(item: &Item, geometry: &Geometry, resources: &mut Resources, out: &mut String) {
+    let Item::Rule { rect, color, .. } = item else {
+        return;
+    };
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    out.push_str("q\n");
+    if let Some(state) = resources.state(color.a) {
+        let _ = write!(out, "/{state} gs\n");
+    }
+    let _ = write!(
+        out,
+        "{} {} {} rg\n{} {} {} {} re f\nQ\n",
+        color.r,
+        color.g,
+        color.b,
+        geometry.x(rect.x),
+        geometry.y(rect.bottom()),
+        rect.w * geometry.scale,
+        rect.h * geometry.scale
+    );
 }
 
 /// Escribe un rectángulo (con las esquinas redondeadas) y lo rellena.
@@ -973,13 +1058,14 @@ mod tests {
         Some(Arc::new(crate::font::load_bytes(bytes, 0)?))
     }
 
-    /// La geometría de la prueba: una página A4 con los márgenes de siempre.
-    fn geometry() -> Geometry {
-        Geometry::new(&Options {
+    /// Las opciones de la prueba.
+    fn options() -> Options {
+        Options {
             body_size: 12.0,
             fonts: Default::default(),
             prose: cpui_render::FontKind::Ui,
             math: cpui_render::FontKind::Math,
+            math_specs: Vec::new(),
             theme: crate::options::Theme {
                 text: cpui_render::Color::hex(0x202020),
                 muted: cpui_render::Color::hex(0x808080),
@@ -991,7 +1077,216 @@ mod tests {
             },
             page: Sheet::default(),
             syntax: Box::new(|_| cpui_render::Color::hex(0x202020)),
-        })
+        }
+    }
+
+    /// La geometría de la prueba: una página A4 con los márgenes de siempre.
+    fn geometry() -> Geometry {
+        Geometry::new(&options())
+    }
+
+    /// Escribe una página con los elementos dados, con las dos pasadas de la exportación.
+    fn items_pdf(items: Vec<Item>) -> (Vec<u8>, String, Resources) {
+        let options = options();
+        let geometry = Geometry::new(&options);
+        let page = Page { items };
+        let images = HashMap::new();
+        let mut resolver = Resolver::new();
+        let mut resources = Resources::default();
+        build(
+            &page,
+            &options,
+            &geometry,
+            &mut resolver,
+            &mut resources,
+            &images,
+        );
+        resources.subset_fonts();
+        let (content, links) = build(
+            &page,
+            &options,
+            &geometry,
+            &mut resolver,
+            &mut resources,
+            &images,
+        );
+        let pdf = crate::write(
+            std::slice::from_ref(&content),
+            std::slice::from_ref(&links),
+            &resources,
+            &geometry,
+        )
+        .expect("se debería poder escribir el PDF de la prueba");
+        (pdf, content, resources)
+    }
+
+    /// Comprueba la estructura del PDF con `qpdf` cuando está instalado.
+    fn check_pdf(pdf: &[u8], name: &str) {
+        let path = std::env::temp_dir().join(format!("winc-pdf-{name}-{}.pdf", std::process::id()));
+        std::fs::write(&path, pdf).expect("se debería poder escribir el PDF temporal");
+        let checked = std::process::Command::new("qpdf")
+            .arg("--check")
+            .arg(&path)
+            .output();
+        let _ = std::fs::remove_file(path);
+        match checked {
+            Ok(output) => assert!(
+                output.status.success(),
+                "qpdf rechazó el PDF:\n{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => panic!("no se pudo ejecutar qpdf: {error}"),
+        }
+    }
+
+    /// Una variante vertical de una fórmula se dibuja por su gid y queda en la fuente recortada.
+    #[test]
+    fn formula_glyph_is_drawn_by_id() {
+        let path = PathBuf::from("/usr/share/fonts/TTF/DejaVuMathTeXGyre.ttf");
+        let Ok(bytes) = std::fs::read(&path) else {
+            // La fuente no está en esta máquina: no hay nada que probar.
+            return;
+        };
+        let loaded =
+            crate::font::load_bytes(bytes, 0).expect("la fuente de la prueba debería abrirse");
+        // `integral.v1`: la primera variante vertical de la integral en DejaVu Math TeX Gyre.
+        let gid = 4140;
+        assert!(usize::from(gid) < loaded.advances.len());
+        let (pdf, content, resources) = items_pdf(vec![Item::Glyph {
+            rect: Rect::new(12.0, 8.0, 20.0, 36.0),
+            x: 12.0,
+            baseline: 40.0,
+            path,
+            gid,
+            size: 32.0,
+            color: cpui_render::Color::hex(0x202020),
+        }]);
+        assert_eq!(resources.fonts.len(), 1);
+        let entry = &resources.fonts[0];
+        assert!(entry.used.glyphs.contains(&gid));
+        let subset = entry.subset.as_ref().expect("la fuente debería recortarse");
+        let embedded_gid = subset.gid(gid);
+        assert!(subset.map.contains_key(&gid));
+        let embedded = crate::font::load_bytes(subset.bytes.clone(), 0)
+            .expect("la fuente recortada debería abrirse");
+        assert_eq!(embedded.advance(embedded_gid), loaded.advance(gid));
+        assert!(content.contains(&format!("/{} 24 Tf\n", entry.name)));
+        assert!(content.contains(&format!("<{embedded_gid:04X}> Tj\n")));
+        assert!(String::from_utf8_lossy(&pdf).contains("/FontFile"));
+        check_pdf(&pdf, "glyph");
+    }
+
+    /// Si el archivo de una variante ya no existe, el resto del PDF se escribe con normalidad.
+    #[test]
+    fn glyph_with_missing_font_file_is_skipped() {
+        let (pdf, content, resources) = items_pdf(vec![Item::Glyph {
+            rect: Rect::new(12.0, 8.0, 20.0, 36.0),
+            x: 12.0,
+            baseline: 40.0,
+            path: PathBuf::from("__winc_pdf_fuente_inexistente__.ttf"),
+            gid: 42,
+            size: 32.0,
+            color: cpui_render::Color::hex(0x202020),
+        }]);
+        assert!(resources.fonts.is_empty());
+        assert!(!content.contains("BT\n"));
+        assert!(pdf.starts_with(b"%PDF-1.7"));
+        check_pdf(&pdf, "missing-font");
+    }
+
+    /// Una regla conserva el grosor fraccionario que trae en su rectángulo.
+    #[test]
+    fn rule_keeps_exact_thickness() {
+        let rect = Rect::new(10.0, 20.0, 30.0, 0.4);
+        let color = cpui_render::Color::hex(0x202020);
+        let item = Item::Rule {
+            rect,
+            color,
+            thickness: 0.4,
+        };
+        let geometry = geometry();
+        let mut resources = Resources::default();
+        let mut out = String::new();
+        rule(&item, &geometry, &mut resources, &mut out);
+        assert_eq!(
+            out,
+            format!(
+                "q\n{} {} {} rg\n{} {} {} {} re f\nQ\n",
+                color.r,
+                color.g,
+                color.b,
+                geometry.x(rect.x),
+                geometry.y(rect.bottom()),
+                rect.w * geometry.scale,
+                rect.h * geometry.scale
+            )
+        );
+    }
+
+    /// La maqueta y el PDF ponen los límites del integral en el mismo sitio.
+    ///
+    /// La x del PDF es la de la maqueta con el margen y la escala de la página: si el
+    /// exportador calculara otra, los límites se irían de sitio.
+    #[test]
+    fn los_limites_del_integral_estan_en_el_mismo_sitio() {
+        let path = PathBuf::from("/usr/share/fonts/noto/NotoSansMath-Regular.ttf");
+        if !path.is_file() {
+            // La fuente no está en esta máquina: no hay nada que probar.
+            return;
+        }
+        let mut options = options();
+        options.math_specs = vec![cpui_render::FontSpec::Path(path)];
+        let laid = crate::layout::lay("$$\\int_0^\\infty 1$$", None, &options)
+            .expect("el documento debería maquetarse");
+        // Las x de los límites en la maqueta.
+        let limits: Vec<f32> = laid
+            .blocks
+            .iter()
+            .flat_map(|block| block.items.iter())
+            .filter_map(|item| match item {
+                Item::Text { x, text, .. } if matches!(text.as_ref(), "∞" | "0") => Some(*x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(limits.len(), 2, "应有上下两个极限：{limits:?}");
+        // Y las x del PDF.
+        let geometry = Geometry::new(&options);
+        let pages = crate::page::paginate(&laid.blocks, geometry.content_height());
+        let mut resolver = Resolver::new();
+        let mut resources = Resources::default();
+        let (content, _) = build(
+            &pages[0],
+            &options,
+            &geometry,
+            &mut resolver,
+            &mut resources,
+            &laid.images,
+        );
+        let drawn: Vec<f32> = content
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.split_whitespace();
+                match (
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                ) {
+                    (Some("1"), Some("0"), Some(_), Some("1"), Some(x)) => x.parse().ok(),
+                    _ => None,
+                }
+            })
+            .collect();
+        for x in limits {
+            let expected = geometry.x(x);
+            assert!(
+                drawn.iter().any(|d| (d - expected).abs() < 0.01),
+                "极限的 x {x} 应在 el PDF 的 {expected}；dibujados: {drawn:?}"
+            );
+        }
     }
 
     /// La ligadura «fi» se dibuja con un solo glifo, no con dos letras.

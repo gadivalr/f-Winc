@@ -250,6 +250,11 @@ pub(crate) fn math_font_kind(config: &Config) -> cpui_render::FontKind {
     }
 }
 
+/// 返回 Markdown 公式的字体文件列表：读 MATH 表（纵向变体、线粗）和画字形轮廓用。
+pub(crate) fn math_specs(config: &Config) -> Vec<FontSpec> {
+    configured_fonts(&config.markdown_math_font)
+}
+
 /// 返回渲染层要加载的全部字体：界面与编辑区的字体和字重、汉字字形的语言，以及终端、
 /// Markdown 正文和公式的字体组。
 pub(crate) fn font_set(config: &Config) -> FontSet {

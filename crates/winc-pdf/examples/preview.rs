@@ -42,6 +42,7 @@ fn main() {
             base: 16.0,
             prose: cpui_render::FontKind::Custom(1),
             math_font: cpui_render::FontKind::Custom(2),
+            math_specs: &[],
             token: &|_| Color::hex(0x0000ff),
             surface: Color::hex(0xffffff),
             accent: Color::hex(0x3574f0),

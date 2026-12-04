@@ -196,6 +196,8 @@ impl App {
             prose: PROSE_FONT,
             // 没配置公式字体时用渲染层的系统数学字体，与预览一致。
             math: math_font_kind(&copy),
+            // 公式字体的文件：用来读它的 MATH 表（分数线粗细、运算符变体）。
+            math_specs: crate::app::math_specs(&copy),
             theme,
             page,
             syntax,
