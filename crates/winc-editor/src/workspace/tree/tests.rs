@@ -1008,3 +1008,28 @@ fn workspace_switches_between_name_and_modified_sort_orders_and_refreshes_on_wri
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn dot_names_and_pdfs_are_not_listed() {
+    let root = crate::test_util::scratch("ws-hidden-names");
+    fs::create_dir_all(root.join(".assets")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join(".gitignore"), "").unwrap();
+    fs::write(root.join("guide.pdf"), "").unwrap();
+    fs::write(root.join("GUIDE.PDF"), "").unwrap();
+    fs::write(root.join("readme.md"), "").unwrap();
+
+    // 以点开头的文件和目录、PDF 都不进文件树；其余照常，目录在前。
+    let names: Vec<String> = list_dir(&root)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["src", "readme.md"]);
+
+    let ws = Workspace::open(&root).unwrap();
+    let names: Vec<&str> = ws.rows().iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["src", "readme.md"]);
+
+    let _ = fs::remove_dir_all(&root);
+}

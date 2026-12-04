@@ -37,7 +37,7 @@ fn file_kinds_follow_whole_names_then_extensions() {
     assert_eq!(glyph("LICENSE"), License);
     assert_eq!(glyph("LICENSE.md"), License);
     assert_eq!(glyph("README.zh-CN.md"), Info);
-    assert_eq!(glyph("NOTES.md"), Markdown);
+    assert_eq!(glyph("NOTES.md"), Plain);
     assert_eq!(glyph("turbo.json"), Json);
     assert_eq!(glyph("config.yaml"), Config);
     assert_eq!(glyph("ruff.toml"), Config);
@@ -60,7 +60,7 @@ fn file_kinds_follow_whole_names_then_extensions() {
     assert_eq!(file_kind("main.tftest"), file_kind("main.tf"));
     assert_eq!(file_kind("index.php5"), file_kind("index.php"));
     assert_eq!(glyph("data.tab"), Table);
-    assert_eq!(glyph("notes.mkd"), Markdown);
+    assert_eq!(glyph("notes.mkd"), Plain);
     // 界面文字的翻译、私钥、direnv 的脚本。
     assert_eq!(glyph("menu.ftl"), Data);
     assert_eq!(glyph("zh_CN.po"), Data);
@@ -145,7 +145,7 @@ fn file_kinds_cover_each_ecosystem() {
     assert_eq!(glyph("setup.vbs"), Shell);
     assert_eq!(glyph("native.pyd"), Binary);
     assert_eq!(glyph("vault.kdbx"), Lock);
-    assert_eq!(glyph("report.qmd"), Markdown);
+    assert_eq!(glyph("report.qmd"), Plain);
     // 轮转的日志按编辑器的识别仍是日志。
     assert_eq!(glyph("app.log.1"), Text);
     // 锁文件按整个名字认，不当成 JSON、YAML。

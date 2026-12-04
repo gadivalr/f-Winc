@@ -1191,7 +1191,19 @@ pub fn sort_entries(entries: &mut [DirEntry], order: TreeSortOrder) {
     });
 }
 
-/// 读取目录的直接子项：跳过 `HIDDEN` 中的名字，目录在前，同类按名字自然排序（见
+/// 文件树里不显示的名字：`HIDDEN` 中的，以及以点开头的（`.assets`、`.gitignore`）。
+fn hidden_name(name: &str) -> bool {
+    HIDDEN.contains(&name) || name.starts_with('.')
+}
+
+/// 文件树里不显示的文件：PDF（大小写不限）。
+fn hidden_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+/// 读取目录的直接子项：跳过 [`hidden_name`] 中的名字和 PDF，目录在前，同类按名字自然排序（见
 /// [`natural_cmp`]）。
 ///
 /// # Errors
@@ -1201,7 +1213,7 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
     list_dir_sorted(dir, TreeSortOrder::Name)
 }
 
-/// 读取目录的直接子项并按 `order` 排序：跳过 `HIDDEN` 中的名字，目录始终在前。
+/// 读取目录的直接子项并按 `order` 排序：跳过 [`hidden_name`] 中的名字和 PDF，目录始终在前。
 ///
 /// `order` 为 [`TreeSortOrder::Modified`] 时批量查询各项的修改时间；无法读取修改时间的项仍保留，
 /// 排在有修改时间的同类项之后，并按名称自然排序。
@@ -1215,7 +1227,7 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
         .filter_map(|entry| {
             let name = entry.name.to_string_lossy().into_owned();
 
-            if HIDDEN.contains(&name.as_str()) {
+            if hidden_name(&name) {
                 return None;
             }
 
@@ -1227,6 +1239,9 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
             } else {
                 entry.kind.is_dir()
             };
+            if !is_dir && hidden_file(&name) {
+                return None;
+            }
             let kind = if is_dir {
                 EntryKind::Dir
             } else {
