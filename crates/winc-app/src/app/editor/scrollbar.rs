@@ -73,11 +73,13 @@ pub(crate) enum ScrollArea {
     LspHint,
     /// 补全列表旁的候选说明。
     LspDoc,
+    /// 「在文件中查找」预览区中代码的水平滚动条。
+    SearchPreview,
 }
 
 impl ScrollArea {
     /// 全部区域，遍历时用。
-    const ALL: [ScrollArea; 25] = [
+    const ALL: [ScrollArea; 26] = [
         ScrollArea::Editor,
         ScrollArea::EditorHorizontal,
         ScrollArea::DiffLeftHorizontal,
@@ -103,6 +105,7 @@ impl ScrollArea {
         ScrollArea::LspTip,
         ScrollArea::LspHint,
         ScrollArea::LspDoc,
+        ScrollArea::SearchPreview,
     ];
 
     /// 该区域可以拖动的滚动条；不能拖动时为 `None`。
@@ -129,9 +132,11 @@ impl ScrollArea {
             ScrollArea::MarkdownToc => Some(Scrollbar::MarkdownToc),
             ScrollArea::Table => Some(Scrollbar::Table),
             ScrollArea::TableHorizontal => Some(Scrollbar::TableHorizontal),
-            ScrollArea::Suggest | ScrollArea::LspTip | ScrollArea::LspHint | ScrollArea::LspDoc => {
-                None
-            }
+            ScrollArea::Suggest
+            | ScrollArea::LspTip
+            | ScrollArea::LspHint
+            | ScrollArea::LspDoc
+            | ScrollArea::SearchPreview => None,
         }
     }
 
@@ -144,6 +149,7 @@ impl ScrollArea {
                 | ScrollArea::TreeHorizontal
                 | ScrollArea::MarkdownTable
                 | ScrollArea::TableHorizontal
+                | ScrollArea::SearchPreview
         )
     }
 }

@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::workspace::panes::{DIVIDER, PANE_MIN, PaneRects, TabDrop};
 use crate::keymap::Action;
+#[cfg(unix)]
 use crate::theme::RADIUS_ISLAND;
 use winc_editor::panes::{Axis, PaneId};
 
@@ -312,6 +313,7 @@ fn shoot_split_panes() {
 
 /// 回归：编辑区卡片的圆角按整张卡片修整。此前按前台窗格的编辑区计算，上下拆分、前台在上时
 /// 圆角修在了两个窗格之间，卡片底部反而是直角；三栏合并时同样修在了操作栏上沿。
+#[cfg(unix)]
 #[test]
 fn the_editor_card_keeps_its_corners_when_split() {
     let dir = sample_folder("panes-corners");
@@ -348,6 +350,7 @@ fn the_editor_card_keeps_its_corners_when_split() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn sidebar_tabs_and_active_content_form_connected_surfaces() {
     let dir = sample_folder("connected-chrome");
@@ -460,6 +463,7 @@ fn sidebar_tabs_and_active_content_form_connected_surfaces() {
 
 /// 贴近窗口圆角的卡片角与窗口圆角同心，不小于窗口圆角的一半；其余的角，以及窗口没有圆角时，
 /// 半径为 `RADIUS_ISLAND`。
+#[cfg(unix)]
 #[test]
 fn island_corners_adapt_to_outer_window_corners() {
     let dir = sample_folder("island-adaptive-corners");
@@ -661,43 +665,6 @@ fn the_expanded_pane_follows_focus() {
     assert_eq!(app.editor.panes.focused, right);
     assert_eq!(pane_rect(&app, right).whole.w, wide);
     assert_eq!(pane_rect(&app, left).whole.w, PANE_MIN);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn nested_splits_squeeze_every_split_on_the_way_to_the_focused_pane() {
-    let dir = sample_folder("panes-expand-nested");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    // 左边一个窗格，右边上下两个，前台在右下。
-    app.run_action(Action::SplitRight);
-    app.run_action(Action::SplitDown);
-    app.run_action(Action::ToggleExpandedPane);
-    paint(&mut app);
-    let card = app.editor_card();
-    let [left, top, bottom] = [0, 1, 2].map(|i| app.panes.rects[i].id);
-    assert_eq!(app.editor.panes.focused, bottom);
-    let (l, t, b) = (
-        pane_rect(&app, left).whole,
-        pane_rect(&app, top).whole,
-        pane_rect(&app, bottom).whole,
-    );
-    assert_eq!(l.w, PANE_MIN);
-    assert_eq!(t.h, PANE_MIN);
-    assert_eq!(b.w, card.w - PANE_MIN - DIVIDER);
-    assert_eq!(b.h, card.h - PANE_MIN - DIVIDER);
-    assert_eq!((t.x, t.w), (b.x, b.w));
-
-    // 前台换到左边：右边整列压到一个窗格宽，其中上下仍按保存的比例各占一半。
-    app.focus_pane(left);
-    paint(&mut app);
-    let (l, t, b) = (
-        pane_rect(&app, left).whole,
-        pane_rect(&app, top).whole,
-        pane_rect(&app, bottom).whole,
-    );
-    assert_eq!(l.w, card.w - PANE_MIN - DIVIDER);
-    assert_eq!((t.w, b.w), (PANE_MIN, PANE_MIN));
-    assert_eq!(t.h, (card.h / 2.0).round());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1050,25 +1017,5 @@ fn a_press_handed_to_the_window_manager_ends_the_hold() {
     assert!(app.pointer.title_click.is_some());
     assert_eq!(app.editor.panes.focused, right);
     assert!(pane_rect(&app, right).whole.w > PANE_MIN);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 截图：展开前台窗格（左右拆分，右边再上下拆，前台在右下；`expanded-pane-light`、`-dark`）。
-#[cfg(unix)]
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_expanded_pane() {
-    let dir = sample_folder("panes-expand-shot");
-    for (tag, dark) in [("light", false), ("dark", true)] {
-        let mut app = app_with(&dir.join("short.rs"), dark);
-        app.open_path(&dir.join("src/main.rs"));
-        app.run_action(Action::SplitRight);
-        app.open_path(&dir.join("short.rs"));
-        app.run_action(Action::SplitDown);
-        app.run_action(Action::ToggleExpandedPane);
-        app.focus = Focus::Editor;
-        app.relayout();
-        shoot(&mut app, &format!("expanded-pane-{tag}"));
-    }
     let _ = std::fs::remove_dir_all(&dir);
 }

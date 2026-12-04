@@ -866,6 +866,10 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             crate::app::rulers_text(&app.config.editor_rulers),
             t!("settings-editor-rulers-none"),
         ),
+        Setting::FilesExclude => (
+            crate::app::exclude_text(&app.config.files_exclude),
+            t!("settings-files-exclude-none"),
+        ),
         Setting::AiBaseUrl => (
             app.config.ai_base_url.clone(),
             t!("settings-ai-base-url-default"),

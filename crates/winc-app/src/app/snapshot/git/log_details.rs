@@ -121,37 +121,6 @@ fn the_log_shows_who_wrote_each_commit_and_copies_its_hash() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 截图：键盘进到详情的文件列表，选着第二个文件。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_git_log_file_keys() {
-    use crate::app::git::log::LogTarget;
-    let Some((mut app, root)) = history_app("git-log-file-keys", 40, false) else {
-        return;
-    };
-    app.run_action(Action::GitShowLog);
-    paint(&mut app);
-    let last = app
-        .editor
-        .active()
-        .unwrap()
-        .log
-        .as_deref()
-        .unwrap()
-        .commits
-        .len()
-        - 1;
-    app.press_log(LogTarget::Row(0));
-    app.pointer.modifiers = command_modifiers();
-    app.press_log(LogTarget::Row(last));
-    app.pointer.modifiers = ModifiersState::empty();
-    paint(&mut app);
-    app.log_key(&Key::Named(NamedKey::Tab));
-    app.log_key(&Key::Named(NamedKey::ArrowDown));
-    shoot(&mut app, "log-file-keys");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 #[test]
 fn a_file_in_the_log_details_has_a_menu_and_a_full_path_tip() {
     use crate::app::git::log::LogTarget;
@@ -324,90 +293,6 @@ fn refreshing_the_log_updates_the_repository_state_and_reports_it() {
         Some(winc_i18n::t!("git-log-refreshed"))
     );
     assert_eq!(app.git.log.refreshing, None);
-}
-
-/// 截图：从日志打开的差异，上方是提交说明条，左侧文件栏按目录分组（`history-diff`）。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_history_diff() {
-    let Some((mut app, root)) = history_app("git-history-diff-shot", 10, false) else {
-        return;
-    };
-    std::fs::create_dir_all(root.join("src/auth")).unwrap();
-    std::fs::create_dir_all(root.join("docs/guide")).unwrap();
-    for (path, text) in [
-        ("src/login.rs", "pub fn login() { check(); audit(); }\n"),
-        ("src/auth/audit.rs", "pub fn audit() {}\n"),
-        ("src/auth/token.rs", "pub fn token() {}\n"),
-        (
-            "src/auth/session_token_refresh_and_revocation.rs",
-            "pub fn refresh() {}\n",
-        ),
-        ("docs/guide/login.md", "# 登录\n"),
-        ("src/config.rs", "pub struct Config { audit: bool }\n"),
-        ("README.md", "# demo\n\n登录会记录审计日志\n"),
-    ] {
-        std::fs::write(root.join(path), text).unwrap();
-    }
-    git_in(&root, &["add", "."]);
-    let author = ["-c", "user.name=张伟", "-c", "user.email=zhang@example.com"];
-    git_in(
-        &root,
-        &[&author[..], &["commit", "-q", "-m", "登录：记录审计日志"]].concat(),
-    );
-    git_in(&root, &["branch", "session-token-refresh-and-revocation"]);
-    app.git_refresh();
-    app.run_action(Action::GitShowLog);
-    app.update_state(|state| {
-        state.diff_files_tree = Some(true);
-        state.log_files_tree = Some(true);
-    });
-    paint(&mut app);
-    app.select_log_row(0);
-    for _ in 0..10 {
-        paint(&mut app);
-        app.poll_log();
-    }
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    shoot(&mut app, "history-details");
-    // 鼠标停在分支面板里放不下的名字上：写全名，伸到提交列表上面。
-    let rows = app.log_branch_rows();
-    let long = rows.iter().position(|r| {
-        matches!(r, crate::app::git::log::BranchRow::Branch { label, .. }
-            if label.starts_with("session"))
-    });
-    let target = crate::app::git::log::LogTarget::BranchRow(long.unwrap());
-    let rect = app.hits.log.iter().find(|(_, t)| *t == target).unwrap().0;
-    app.on_mouse_move(rect.x + 40.0, rect.y + rect.h / 2.0);
-    paint(&mut app);
-    shoot(&mut app, "history-branches-hover");
-    app.on_mouse_move(rect.x + 40.0, rect.y + 300.0);
-    paint(&mut app);
-    app.press_log(crate::app::git::log::LogTarget::File(2));
-    for _ in 0..10 {
-        paint(&mut app);
-        app.poll_log();
-    }
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    shoot(&mut app, "history-diff");
-    // 鼠标停在放不下的名字上：写全名，伸到差异上面。
-    let (files, _, _) = app.log_diff_tree_source().unwrap();
-    let long = files
-        .iter()
-        .position(|f| f.path.ends_with("session_token_refresh_and_revocation.rs"));
-    let target = crate::app::DiffTarget::File(long.unwrap());
-    let rect = app.hits.diff.iter().find(|(_, t)| *t == target).unwrap().0;
-    app.on_mouse_move(rect.x + 30.0, rect.y + rect.h / 2.0);
-    paint(&mut app);
-    shoot(&mut app, "history-diff-hover");
-    // 鼠标停在文件栏的右边缘上：强调色的竖线。
-    let edge = crate::app::DiffTarget::FilesEdge;
-    let rect = app.hits.diff.iter().find(|(_, t)| *t == edge).unwrap().0;
-    app.on_mouse_move(rect.x + rect.w / 2.0, rect.y + 400.0);
-    paint(&mut app);
-    assert_eq!(app.pointer.hover, crate::app::Hover::Diff(edge));
-    shoot(&mut app, "history-diff-edge");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// 点击尚未加载的父提交链接或提交图连线时，自动分批加载更多历史并跳转，超出限额时以既有提示放弃。

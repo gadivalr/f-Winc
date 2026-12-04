@@ -2,7 +2,6 @@
 
 use super::*;
 
-mod measure;
 mod menu;
 
 /// 在列表中无法完整显示的长说明，用于检查截短与悬停提示。
@@ -586,39 +585,6 @@ fn log_filters_by_text_branch_and_author_and_shows_a_files_history() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 截图：一个提交上有多个长名称的分支和标签：
-/// 徽章截短并合并为「+N」，说明仍然可见；详情中显示全名。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_git_log_crowded_refs() {
-    for dark in [false, true] {
-        let theme = if dark { "dark" } else { "light" };
-        let Some((mut app, root)) = history_app(&format!("git-log-refs-{theme}"), 40, dark) else {
-            return;
-        };
-        for args in [
-            &["tag", "v3.1.8-fs-proxy-auth"][..],
-            &["branch", "github-desktop-fengwm64/v3.1.8-fs-proxy-auth"],
-            &["branch", "github-desktop-Sakuralaaa/main"],
-            &["tag", "v3.1.8"],
-        ] {
-            git_in(&root, args);
-        }
-        app.git_refresh();
-        app.run_action(Action::GitShowLog);
-        paint(&mut app);
-        // 选中带有多个引用的提交（`HEAD`）。
-        let row = app
-            .editor
-            .active()
-            .and_then(|d| d.log.as_deref())
-            .and_then(|v| v.commits.iter().position(|c| c.refs.len() >= 4))
-            .unwrap();
-        app.select_log_row(row);
-        shoot(&mut app, &format!("log-refs-{theme}"));
-    }
-}
-
 #[test]
 fn a_tag_can_be_created_on_a_commit_from_the_log() {
     use crate::app::input::context_menu::{MenuCommand, MenuEntry};
@@ -675,40 +641,6 @@ fn a_tag_can_be_created_on_a_commit_from_the_log() {
         "{refs:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
-}
-
-/// 截图：`WINC_LOG_REPO` 指向的真实仓库的日志，只读，用于检查分支较多时的提交图。
-///
-/// `WINC_LOG_SCROLL` 指定滚动到的提交序号（默认 0），
-/// `WINC_LOG_SELECT` 指定选中的提交序号（默认 `HEAD`）。
-#[test]
-#[ignore]
-fn shoot_log_repo() {
-    let Ok(repo) = std::env::var("WINC_LOG_REPO") else {
-        return;
-    };
-    let number = |key: &str| {
-        std::env::var(key)
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-    };
-    for dark in [false, true] {
-        let theme = if dark { "dark" } else { "light" };
-        let mut app = app_with(Path::new(&repo), dark);
-        app.settings_toggle(Setting::GitModule);
-        if git_unusable(&app) {
-            return;
-        }
-        app.git_refresh();
-        app.run_action(Action::GitShowLog);
-        paint(&mut app);
-        if let Some(row) = number("WINC_LOG_SELECT") {
-            app.select_log_row(row);
-        }
-        app.editor.active_mut().unwrap().scroll_line =
-            number("WINC_LOG_SCROLL").unwrap_or(0) as f64;
-        shoot(&mut app, &format!("log-repo-{theme}"));
-    }
 }
 
 #[test]

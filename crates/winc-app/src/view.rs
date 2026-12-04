@@ -1114,7 +1114,12 @@ fn truncate_end<'a>(frame: &mut Frame<'_>, text: &'a str, size: f32, max: f32) -
 
 /// 把字号为 `size` 的界面文本截短到 `max`（逻辑像素）以内，超出时从中间截断，保留开头和
 /// 结尾（例如文件扩展名）。
-fn ellipsize<'a>(frame: &mut Frame<'_>, text: &'a str, size: f32, max: f32) -> Cow<'a, str> {
+pub(crate) fn ellipsize<'a>(
+    frame: &mut Frame<'_>,
+    text: &'a str,
+    size: f32,
+    max: f32,
+) -> Cow<'a, str> {
     fit(frame, text, size, max, true)
 }
 

@@ -1,4 +1,4 @@
-//! 通过真实子进程管道测试语言服务器的应用集成，并提供离屏截图。
+//! 通过真实子进程管道测试语言服务器的应用集成。
 
 use std::time::{Duration, Instant};
 
@@ -180,12 +180,6 @@ fn server_app(name: &str, fail: bool) -> (App, PathBuf, ServerKey, PathBuf) {
     (app, dir, key, trace)
 }
 
-/// 换用浅色（`dark` 为假）或深色的第一套配色，供同一场景分别截取浅色与深色。
-fn use_theme(app: &mut App, dark: bool) {
-    app.palette = Arc::clone(&app.themes.list(dark)[0].palette);
-    paint(app);
-}
-
 /// 轮询应用接收的协议事件，直到断言条件满足。
 ///
 /// 超时时报告状态项及其悬停提示，提示中含启动失败的原因。
@@ -216,31 +210,6 @@ fn methods(path: &Path) -> Vec<String> {
             Some(json.get("method")?.as_str()?.to_owned())
         })
         .collect()
-}
-
-/// 将鼠标移到第一条诊断的下划线上，绘制已达到停留时长的诊断卡片。
-///
-/// 卡片与跳转到诊断时使用同一种气泡，不遮挡诊断所在的一行。
-fn hover_diagnostic(app: &mut App) {
-    paint(app);
-    let rect = app.hits.lsp_diagnostics.first().unwrap().rect;
-    let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    app.on_mouse_move(x, y);
-    let Hover::LspDiagnostic(index) = app.pointer.hover else {
-        panic!("{:?}", app.pointer.hover);
-    };
-    let card = app.lsp_pointer_card(index).unwrap();
-    assert_eq!(card.entries[0].message, "Unexpected token");
-    assert_eq!(card.entries[0].severity, Some(winc_lsp::Severity::Error));
-    drop(card);
-    app.overlays.tooltip.since = Some(Instant::now() - Duration::from_secs(1));
-    paint(app);
-    let card = app.hits.lsp_card.unwrap();
-    assert!(
-        card.bottom() <= rect.y || card.y >= rect.bottom(),
-        "{card:?} {rect:?}"
-    );
-    app.overlays.tooltip.shown = true;
 }
 
 /// 验证启用、诊断导航、增量同步、保存与关闭通知走正常的应用入口。
@@ -820,75 +789,6 @@ fn lsp_module_switch_stops_servers_and_offers_again() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// 截取项目启用提示、语言服务器页及其服务器菜单，以及模块页中的语言服务器开关。
-#[test]
-#[ignore = "截图，手动运行"]
-fn snapshot_lsp_offer_and_settings() {
-    let (mut app, dir, _, _) = server_app("shot-lsp-offer", false);
-    shoot(&mut app, "lsp-enable");
-    app.notices.clear();
-    app.config
-        .lsp_commands
-        .insert("rust".into(), "/opt/fake-ls".into());
-    // 手动截图使用用户的环境，列出本机安装的服务器。
-    app.format.formatter = winc_editor::format::Formatter::default();
-    app.open_settings();
-    app.settings_show_page(SettingsPage::LanguageServices);
-    app.track_lsp_settings();
-    shoot(&mut app, "lsp-settings");
-    app.settings_open_menu(Setting::LspCommand("rust"));
-    shoot(&mut app, "lsp-settings-menu");
-    app.overlays.context_menu = None;
-    app.settings_show_page(SettingsPage::Modules);
-    shoot(&mut app, "lsp-modules");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 截取未启动、启动中、就绪与失败，状态栏菜单，以及诊断提示和问题列表。
-#[test]
-#[ignore = "截图，手动运行"]
-fn snapshot_lsp_status_and_diagnostics() {
-    let (mut app, dir, key, _) = server_app("shot-lsp-status", false);
-    shoot(&mut app, "lsp-status-off");
-    app.enable_lsp(key.clone());
-    shoot(&mut app, "lsp-status-starting");
-    wait_for(&mut app, |app| {
-        app.editor.active().unwrap().lsp_diagnostics(0..2).count() == 2
-    });
-    wait_for(&mut app, |app| {
-        app.lsp_status().as_deref() == Some("fake-ls · 45%")
-    });
-    shoot(&mut app, "lsp-status-indexing");
-    let id = app.editor.active().unwrap().id;
-    app.lsp_saved(id);
-    wait_for(&mut app, |app| app.lsp_counts() == Some((1, 1)));
-    shoot(&mut app, "lsp-status-ready");
-    app.open_status_menu(StatusItem::Lsp);
-    shoot(&mut app, "lsp-menu");
-    app.dismiss_popup();
-    hover_diagnostic(&mut app);
-    shoot(&mut app, "lsp-diagnostic-hover");
-    app.run_action(crate::keymap::Action::LspNextProblem);
-    shoot(&mut app, "lsp-diagnostic-jump");
-    let id = app.editor.active().unwrap().id;
-    app.run_lsp_command(MenuCommand::LspProblems, id);
-    shoot(&mut app, "lsp-problems");
-    app.stop_lsp(&key, false);
-    shoot(&mut app, "lsp-status-stopping");
-    wait_for(&mut app, |app| !app.lsp_running());
-    drop(app);
-    std::fs::remove_dir_all(dir).unwrap();
-
-    let (mut app, dir, key, _) = server_app("shot-lsp-failed", true);
-    app.enable_lsp(key);
-    wait_for(&mut app, |app| {
-        app.lsp_status()
-            .is_some_and(|status| status == t!("lsp-failed", server = "fake-ls"))
-    });
-    shoot(&mut app, "lsp-status-failed");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// 验证同根文件共用进程，重载与更名先同步全文再切换 URI。
 #[test]
 fn lsp_shares_a_session_and_reopens_a_renamed_document() {
@@ -999,22 +899,4 @@ fn finish_server_fixture(mut app: App, dir: PathBuf) {
     wait_for(&mut app, |app| !app.lsp_running());
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();
-}
-
-/// 截取服务器返回的定义和引用列表。
-#[test]
-#[ignore = "截图，手动运行"]
-fn snapshot_lsp_navigation() {
-    let (mut app, dir, key, _) = server_app("shot-lsp-navigation", false);
-    app.enable_lsp(key);
-    wait_for(&mut app, |app| app.editor.active().unwrap().lsp_attached());
-    app.jump_to(0, 3, 0);
-    app.go_to_definition();
-    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
-    shoot(&mut app, "lsp-definition");
-    app.close_picker();
-    app.find_references();
-    wait_for(&mut app, |app| app.overlays.picker.places.is_some());
-    shoot(&mut app, "lsp-references");
-    finish_server_fixture(app, dir);
 }

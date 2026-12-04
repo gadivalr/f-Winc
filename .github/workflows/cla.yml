@@ -19,9 +19,12 @@ permissions:
   pull-requests: write
   statuses: write
 
-# Signatures are written to one file, so runs are handled one at a time.
+# Runs for one pull request are handled one at a time, so an older run cannot overwrite the status
+# of a newer one. GitHub keeps only the newest pending run of a group; every run records all signing
+# comments on the pull request, so a signature whose run was dropped is recorded by the next one.
+# Runs of different pull requests write the signature file concurrently; see the retry below.
 concurrency:
-  group: cla
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
@@ -63,35 +66,64 @@ jobs:
                 && !ALLOWED.has(user.login.toLowerCase())) authors.set(user.id, user.login);
             }
 
-            let signatures = { signedContributors: [] };
-            let fileSha;
-            try {
-              const { data } = await github.rest.repos.getContent({ owner, repo, path: FILE, ref: BRANCH });
-              signatures = JSON.parse(Buffer.from(data.content, "base64").toString("utf8"));
-              fileSha = data.sha;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            const signed = new Set(signatures.signedContributors.map((entry) => entry.id));
+            const read = async () => {
+              try {
+                const { data } = await github.rest.repos.getContent(
+                  { owner, repo, path: FILE, ref: BRANCH });
+                const signatures = JSON.parse(Buffer.from(data.content, "base64").toString("utf8"));
+                return { signatures, sha: data.sha };
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                return { signatures: { signedContributors: [] }, sha: undefined };
+              }
+            };
+            let { signatures, sha } = await read();
+            let signed = new Set(signatures.signedContributors.map((entry) => entry.id));
 
             // A signature is a line that is exactly the sentence, outside quoted (">") lines, so a
             // reply that quotes the request and adds the sentence also counts.
-            const comment = context.payload.comment;
             const signs = (body) => body.split(/\r?\n/)
               .filter((line) => !/^\s*>/.test(line))
               .some((line) => line.trim().toLowerCase() === SENTENCE.toLowerCase());
-            if (comment && signs(comment.body) && authors.has(comment.user.id) && !signed.has(comment.user.id)) {
-              signatures.signedContributors.push({
-                name: comment.user.login, id: comment.user.id, comment_id: comment.id,
-                created_at: comment.created_at, repoId: context.payload.repository.id, pullRequestNo: number,
-              });
-              await github.rest.repos.createOrUpdateFileContents({
-                owner, repo, path: FILE, branch: BRANCH, sha: fileSha,
-                message: `chore: record the CLA signature of ${comment.user.login}`,
-                content: Buffer.from(`${JSON.stringify(signatures, null, 2)}\n`).toString("base64"),
-              });
-              signed.add(comment.user.id);
-              core.info(`Recorded the signature of ${comment.user.login}.`);
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number: number, per_page: 100 });
+            const signing = new Map();
+            for (const item of comments) {
+              const id = item.user.id;
+              if (item.user.type !== "Bot" && authors.has(id) && !signing.has(id) && signs(item.body)) {
+                signing.set(id, item);
+              }
+            }
+
+            // The file is written with the SHA it was read at. When another run wrote it in
+            // between, GitHub answers 409 (422 if the file was created meanwhile): read it again.
+            const ATTEMPTS = 4;
+            for (let attempt = 1; ; attempt++) {
+              const pending = [...signing.values()].filter((item) => !signed.has(item.user.id));
+              if (!pending.length) break;
+              for (const item of pending) {
+                signatures.signedContributors.push({
+                  name: item.user.login, id: item.user.id, comment_id: item.id,
+                  created_at: item.created_at, repoId: context.payload.repository.id, pullRequestNo: number,
+                });
+              }
+              const names = pending.map((item) => item.user.login).join(", ");
+              try {
+                await github.rest.repos.createOrUpdateFileContents({
+                  owner, repo, path: FILE, branch: BRANCH, sha,
+                  message: `chore: record the CLA signature of ${names}`,
+                  content: Buffer.from(`${JSON.stringify(signatures, null, 2)}\n`).toString("base64"),
+                });
+              } catch (error) {
+                if (![409, 422].includes(error.status) || attempt === ATTEMPTS) throw error;
+                core.info(`The signature file changed while recording ${names}; reading it again.`);
+                ({ signatures, sha } = await read());
+                signed = new Set(signatures.signedContributors.map((entry) => entry.id));
+                continue;
+              }
+              for (const item of pending) signed.add(item.user.id);
+              core.info(`Recorded the signature of ${names}.`);
+              break;
             }
 
             const missing = [...authors].filter(([id]) => !signed.has(id)).map(([, login]) => login);
@@ -103,8 +135,6 @@ jobs:
               description: (passed ? "All commit authors have signed the CLA" : `Waiting for ${waiting}`).slice(0, 140),
             });
 
-            const comments = await github.paginate(github.rest.issues.listComments,
-              { owner, repo, issue_number: number, per_page: 100 });
             const previous = comments.find((item) => item.user.type === "Bot" && item.body.includes(MARKER));
             let body;
             if (passed) {

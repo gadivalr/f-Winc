@@ -77,6 +77,7 @@ git-op-sync = 同步
 git-op-stash = 储藏更改
 git-op-ignore = 将「{ $pattern }」加入 .gitignore
 git-op-exclude = 将「{ $pattern }」加入 .git/info/exclude
+git-ignore-tracked-folder = 此目录包含已跟踪的文件，不能整体忽略
 git-op-stash-apply = 应用储藏「{ $name }」
 git-op-stash-pop = 应用并删除储藏「{ $name }」
 git-op-continue-merge = 继续合并

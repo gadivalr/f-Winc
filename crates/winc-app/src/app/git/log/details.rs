@@ -498,10 +498,6 @@ impl App {
 
     /// 文件列表里的名字本帧是否播放过渡；没有窗口、动态效果关闭时为假。
     pub(crate) fn animate_log_names(&mut self) -> bool {
-        #[cfg(test)]
-        if self.git.log.details_names.animate_without_window {
-            return true;
-        }
         self.clock(crate::app::status::motion::STATUS_SLIDE)
             .is_some()
     }

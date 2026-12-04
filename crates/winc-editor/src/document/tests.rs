@@ -1359,13 +1359,13 @@ fn edit(doc: &mut Document, start: usize, removed: &str, inserted: &str) {
 #[test]
 fn bracket_guides_follow_edits_and_reuse_the_suffix() {
     let mut doc = Document::from_text(DocumentId(1), "fn a() {\n}\n");
-    doc.update_brackets(4);
+    doc.update_brackets(4, usize::MAX);
     let guides = doc.brackets().unwrap().pairs_in(0..2);
     assert_eq!(guides.len(), 1);
     assert_eq!((guides[0].open.line, guides[0].close.line), (0, 1));
 
     edit(&mut doc, 9, "", "    x();\n");
-    doc.update_brackets(4);
+    doc.update_brackets(4, usize::MAX);
     let guides = doc.brackets().unwrap().pairs_in(0..3);
     assert_eq!(guides.len(), 1);
     assert_eq!((guides[0].open.line, guides[0].close.line), (0, 2));
@@ -1374,7 +1374,7 @@ fn bracket_guides_follow_edits_and_reuse_the_suffix() {
     // 与从头解析的结果一致。
     let text = doc.text().substring(0, doc.text().end_pos());
     let mut fresh = Document::from_text(DocumentId(2), &text);
-    fresh.update_brackets(4);
+    fresh.update_brackets(4, usize::MAX);
     assert_eq!(
         doc.brackets().unwrap().parsed(),
         fresh.brackets().unwrap().parsed()
@@ -1385,7 +1385,7 @@ fn bracket_guides_follow_edits_and_reuse_the_suffix() {
 #[test]
 fn clearing_brackets_drops_the_parse() {
     let mut doc = Document::from_text(DocumentId(1), "{\n}\n");
-    doc.update_brackets(4);
+    doc.update_brackets(4, usize::MAX);
     assert!(doc.brackets().is_some());
     doc.clear_brackets();
     assert!(doc.brackets().is_none());

@@ -915,6 +915,7 @@ fn the_server_searches_a_folder_and_stops_when_asked() {
         root: dir.as_os_str().as_bytes().to_vec(),
         paths: vec![dir.as_os_str().as_bytes().to_vec()],
         skip: Vec::new(),
+        exclude: host::Exclusion::default(),
     };
     let start = |request: &Request| {
         let exec = remote::Exec::this_server()

@@ -454,24 +454,6 @@ fn menus_and_alerts_drawn_in_the_window_cover_what_is_below() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 截图：键入「ru」筛选语言菜单（`popup-filter-light`）。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_popup_filter() {
-    use crate::app::status::status_bar::StatusItem;
-    use winit::keyboard::Key;
-    let dir = sample_folder("popup-filter-shot");
-    let mut app = app_with(&dir.join("a.txt"), false);
-    paint(&mut app);
-    app.open_status_menu(StatusItem::Language);
-    paint(&mut app);
-    for c in ["r", "u"] {
-        app.popup_logical_key(&Key::Character(c.into()));
-    }
-    shoot(&mut app, "popup-filter-light");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// 命令「更改文件的语言」在面板中列出语言，键入文字筛选：查询恰好是扩展名的语言排在最前，名字
 /// 中分散出现的也能找到；没有匹配时列表为空。
 #[test]
@@ -497,87 +479,6 @@ fn the_language_picker_filters_by_name_and_extension() {
     first(&mut app, "rust");
     assert_eq!(app.language_matched(0), [0, 1, 2, 3]);
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 截图：面板中的语言列表，键入「ru」筛选（`language-picker-light`）；状态栏的语言菜单
-/// （`language-menu-light`）。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_language_picker() {
-    let dir = sample_folder("language-picker-shot");
-    let mut app = app_with(&dir.join("short.rs"), false);
-    paint(&mut app);
-    app.run_action(crate::keymap::Action::ChangeLanguageMode);
-    paint(&mut app);
-    shoot(&mut app, "language-picker-open");
-    app.overlays.picker.input.set_text("ru");
-    app.picker_refresh();
-    shoot(&mut app, "language-picker-light");
-    app.close_picker();
-    app.open_status_menu(StatusItem::Language);
-    paint(&mut app);
-    shoot(&mut app, "language-menu-light");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// 截图：窗口内绘制的右键菜单（文件树的一行上），鼠标停在第四项（`popup-menu-light`、
-/// `popup-menu-dark`）。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_popup_menu() {
-    for dark in [false, true] {
-        let theme = if dark { "dark" } else { "light" };
-        let dir = sample_folder(&format!("popup-menu-shot-{theme}"));
-        let mut app = app_with(&dir.join("short.rs"), dark);
-        paint(&mut app);
-        let at = tree_row_center(&app, 1);
-        right_click(&mut app, at);
-        paint(&mut app);
-        let row = app.popup().unwrap().levels[0].row_rects[3];
-        app.on_mouse_move(row.x + 40.0, row.y + row.h / 2.0);
-        shoot(&mut app, &format!("popup-menu-{theme}"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-
-/// 截图：窗口内绘制的提示框（关闭有未保存修改的标签时那样的三个按钮和「不再询问」）
-/// （`alert-light`、`alert-dark`），以及只有一句的关闭前确认（`alert-short-*`）。
-#[test]
-#[ignore = "截图，手动运行"]
-fn shoot_alert() {
-    use crate::app::{AlertButton, AlertKey};
-    for dark in [false, true] {
-        let theme = if dark { "dark" } else { "light" };
-        let dir = sample_folder(&format!("alert-shot-{theme}"));
-        let mut app = app_with(&dir.join("short.rs"), dark);
-        let buttons = vec![
-            AlertButton::new("保存"),
-            AlertButton::cancel("取消"),
-            AlertButton {
-                key: Some(AlertKey::Command('d')),
-                ..AlertButton::destructive("不保存")
-            },
-        ];
-        app.show_alert(
-            "要保存对「short.rs」的修改吗？",
-            "如果不保存，你的修改将丢失。",
-            buttons,
-            Some(("不再询问", false)),
-            |_, _| None,
-        );
-        paint(&mut app);
-        let button = app.overlays.alert.as_ref().unwrap().parts.buttons[1];
-        app.on_mouse_move(button.x + 10.0, button.y + 10.0);
-        shoot(&mut app, &format!("alert-{theme}"));
-
-        // 只有一句的提示框按内容收窄。
-        let mut app = app_with(&dir.join("short.rs"), dark);
-        app.config.confirm_close = Some(true);
-        app.ask_quit();
-        paint(&mut app);
-        shoot(&mut app, &format!("alert-short-{theme}"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
 
 /// 二进制文件「以文本打开」以后，编码菜单里「通过编码重新打开」的各项可用，选了 UTF-16 LE 就按它

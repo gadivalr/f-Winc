@@ -420,6 +420,7 @@ fn typewriter_scroll_past_the_end_survives_file_changes() {
         paths: vec![path],
         rescan: false,
         git: false,
+        repository: false,
     });
     assert_eq!(app.editor.active().unwrap().scroll_line, scroll);
     // 滚轮向上滚一行同样不先滚回上限。
@@ -611,6 +612,26 @@ fn the_format_toolbar_stays_put_while_its_buttons_are_clicked() {
     assert!(app.hits.selection_card.is_some());
     let toolbar = app.preview.markdown.toolbar.unwrap();
     assert_eq!(toolbar.left, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 在上方、下方插入行：源码中开出新行，光标移过去；可编辑的预览中不接手，`⇧↩`、`⌘↩` 仍由预览
+/// 处理（段内换行、勾选任务项）。
+#[test]
+fn inserting_lines_works_in_the_source_and_leaves_the_preview_keys_alone() {
+    let (mut app, dir) = source_doc("md-open-line", "甲乙\n丙\n");
+    put_caret(&mut app, "甲", true);
+    assert!(app.run_action(Action::InsertLineBelow));
+    assert!(app.run_action(Action::InsertLineAbove));
+    assert_eq!(marked(&app), "甲乙\n|\n\n丙\n");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let (mut app, dir) = live_doc("md-open-line-live", "甲乙\n");
+    put_caret(&mut app, "甲", true);
+    app.start_live_editing();
+    assert!(!app.run_action(Action::InsertLineBelow));
+    assert!(!app.run_action(Action::InsertLineAbove));
+    assert_eq!(doc_text(&app), "甲乙\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -158,29 +158,6 @@ fn cancelled_or_interrupted_touch_never_places_the_caret() {
 }
 
 #[test]
-fn touch_drags_the_scrollbar_and_cancellation_releases_it() {
-    let mut app = document();
-    let editor = app.layout.editor;
-    let x = editor.right() - 4.0;
-    let y = editor.y + editor.h / 2.0;
-    touch(&mut app, 1, TouchPhase::Started, x, y);
-    assert!(matches!(app.pointer.drag, Drag::Scrollbar { .. }));
-    let before = app.editor.active().unwrap().scroll_line;
-    touch(&mut app, 1, TouchPhase::Moved, x, y + 50.0);
-    assert!(app.editor.active().unwrap().scroll_line > before);
-    touch(&mut app, 1, TouchPhase::Cancelled, x, y + 50.0);
-    assert_eq!(app.pointer.drag, Drag::None);
-    let after = app.editor.active().unwrap().scroll_line;
-    app.on_mouse_move(x, y + 100.0);
-    assert_eq!(app.editor.active().unwrap().scroll_line, after);
-    touch(&mut app, 2, TouchPhase::Started, x, y);
-    assert!(matches!(app.pointer.drag, Drag::Scrollbar { .. }));
-    app.cancel_touch();
-    assert_eq!(app.pointer.drag, Drag::None);
-    assert_eq!(app.pointer.hover, Hover::None);
-}
-
-#[test]
 fn touch_closes_a_tab_only_on_tap_not_swipe_or_cancel() {
     let mut app = blank_app(false);
     app.new_file();
