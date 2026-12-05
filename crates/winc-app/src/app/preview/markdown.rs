@@ -15,7 +15,7 @@ use winc_core::Lines;
 use winc_editor::{DocumentId, PreviewKind, PreviewMode};
 use winc_i18n::t;
 use winc_preview::epub::TocEntry;
-use winc_preview::image::{self, Picture, Pixels};
+use winc_preview::image::{self, Picture};
 use winc_preview::latex::LineMap;
 use winc_preview::markdown::{self, Markdown};
 use winc_preview::svg;
@@ -72,7 +72,7 @@ enum Done {
     /// 图片（解析后的本地路径）、读取结果。
     Loaded(PathBuf, Result<Arc<Picture>, String>),
     /// 图片、按显示大小（物理像素）绘制的像素。
-    Drawn(PathBuf, Arc<Pixels>),
+    Drawn(PathBuf, Arc<winc_typeset::ImagePixels>),
     /// 图片、未能绘制的大小（物理像素）：重新读取图片失败。
     Undrawn(PathBuf, (u32, u32)),
 }

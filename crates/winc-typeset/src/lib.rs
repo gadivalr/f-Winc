@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cpui_render::{Color, Font, FontKind, FontSpec, Frame, Rect, Stroke};
-use winc_preview::image::{Picture, Pixels};
+use winc_preview::image::Picture;
 use winc_preview::markdown::{Alert, Align, Block, Inline, Item as ListItem, SourceMap, Style};
 use winc_syntax::TokenKind;
 
@@ -30,7 +30,7 @@ pub enum ImageSlot {
         /// 解码后的图片；不再需要绘制时释放，为 `None`，需要绘制时重新读取。
         picture: Option<Arc<Picture>>,
         /// 按显示大小绘制的像素。
-        pixels: Vec<Arc<Pixels>>,
+        pixels: Vec<Arc<ImagePixels>>,
         /// 正在后台绘制的大小（物理像素）。
         drawing: Vec<(u32, u32)>,
     },
@@ -42,6 +42,7 @@ mod block;
 mod code;
 mod diagram;
 mod glyph;
+mod image;
 mod inline;
 mod math;
 mod memo;
@@ -50,7 +51,8 @@ mod slice;
 mod table;
 mod words;
 
-pub use glyph::{glyph_mask, GlyphMask};
+pub use glyph::{GlyphMask, glyph_mask};
+pub use image::{IMAGE_RADIUS, ImagePixels};
 pub use memo::Memo;
 pub use memo::{key as memo_key, shift};
 pub use slice::TextSlice;

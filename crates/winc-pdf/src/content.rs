@@ -6,7 +6,10 @@
 //! se anotan en la página.
 
 // Los operadores del PDF se escriben uno por línea: el salto va dentro del formato.
-#![allow(clippy::write_with_newline, reason = "los operadores del PDF van uno por línea")]
+#![allow(
+    clippy::write_with_newline,
+    reason = "los operadores del PDF van uno por línea"
+)]
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -244,20 +247,14 @@ pub(crate) fn build(
     let _ = write!(
         out,
         "q\n{} {} {} rg\n0 0 {} {} re f\nQ\n",
-        background.r,
-        background.g,
-        background.b,
-        geometry.width,
-        geometry.height
+        background.r, background.g, background.b, geometry.width, geometry.height
     );
     for item in &page.items {
         match item {
             Item::Text { .. } => text(item, options, geometry, resolver, resources, &mut out),
             Item::Glyph { .. } => glyph_item(item, geometry, resolver, resources, &mut out),
             Item::Rule { .. } => rule(item, geometry, resources, &mut out),
-            Item::Fill { .. } | Item::Corners { .. } => {
-                shape(item, geometry, resources, &mut out)
-            }
+            Item::Fill { .. } | Item::Corners { .. } => shape(item, geometry, resources, &mut out),
             Item::Image { .. } => image_item(item, geometry, resources, images, &mut out),
             Item::Path { .. } => path(item, geometry, resources, &mut out),
             Item::Polygon { .. } => polygon(item, geometry, resources, &mut out),
@@ -634,13 +631,7 @@ fn ligatures(
 }
 
 /// Escribe los glifos, corrigiendo los anchos para que caigan donde caían en la pantalla.
-fn show(
-    pieces: &[Piece],
-    text: &str,
-    size: f32,
-    resources: &mut Resources,
-    out: &mut String,
-) {
+fn show(pieces: &[Piece], text: &str, size: f32, resources: &mut Resources, out: &mut String) {
     let mut start = 0;
     while start < pieces.len() {
         // Los glifos seguidos de la misma fuente van en el mismo texto del PDF.
@@ -702,23 +693,14 @@ fn rule(item: &Item, geometry: &Geometry, resources: &mut Resources, out: &mut S
 }
 
 /// Escribe un rectángulo (con las esquinas redondeadas) y lo rellena.
-fn shape(
-    item: &Item,
-    geometry: &Geometry,
-    resources: &mut Resources,
-    out: &mut String,
-) {
+fn shape(item: &Item, geometry: &Geometry, resources: &mut Resources, out: &mut String) {
     let (rect, color, radii) = match item {
         Item::Fill {
             rect,
             color,
             radius,
         } => (*rect, *color, [*radius; 4]),
-        Item::Corners {
-            rect,
-            color,
-            radii,
-        } => (*rect, *color, *radii),
+        Item::Corners { rect, color, radii } => (*rect, *color, *radii),
         _ => return,
     };
     if rect.w <= 0.0 || rect.h <= 0.0 {
@@ -740,7 +722,7 @@ fn rounded(out: &mut String, rect: Rect, radii: [f32; 4], geometry: &Geometry) {
     let w = rect.w * geometry.scale;
     let h = rect.h * geometry.scale;
     let max = w.min(h) / 2.0;
-    let radius = |value: f32| value.min(max).max(0.0);
+    let radius = |value: f32| (value * geometry.scale).min(max).max(0.0);
     let (tl, tr, br, bl) = (
         radius(radii[0]),
         radius(radii[1]),
@@ -819,6 +801,9 @@ fn image_item(
     let Item::Image { rect, path, .. } = item else {
         return;
     };
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
     let Some(ImageSlot::Ready {
         picture: Some(picture),
         ..
@@ -833,9 +818,12 @@ fn image_item(
     let name = resources.image(path, data);
     let w = rect.w * geometry.scale;
     let h = rect.h * geometry.scale;
+    out.push_str("q\n");
+    rounded(out, *rect, [winc_typeset::IMAGE_RADIUS; 4], geometry);
+    out.push_str("W n\n");
     let _ = write!(
         out,
-        "q\n{} 0 0 {} {} {} cm\n/{} Do\nQ\n",
+        "{} 0 0 {} {} {} cm\n/{} Do\nQ\n",
         w,
         h,
         geometry.x(rect.x),
@@ -845,12 +833,7 @@ fn image_item(
 }
 
 /// Escribe las líneas del elemento.
-fn path(
-    item: &Item,
-    geometry: &Geometry,
-    resources: &mut Resources,
-    out: &mut String,
-) {
+fn path(item: &Item, geometry: &Geometry, resources: &mut Resources, out: &mut String) {
     let Item::Path {
         strokes,
         width,
@@ -910,14 +893,14 @@ fn arc(out: &mut String, cx: f32, cy: f32, r: f32, from: f32, to: f32, geometry:
     let (x0, y0) = point(from);
     let _ = write!(out, "{} {} m\n", geometry.x(x0), geometry.y(y0));
     for i in 0..steps {
-        let (px, py) = point(from + step * i as f32);
-        let (nx, ny) = point(from + step * (i + 1) as f32);
+        let start = from + step * i as f32;
+        let end = from + step * (i + 1) as f32;
+        let (px, py) = point(start);
+        let (nx, ny) = point(end);
         // El control de la curva: cuatro tercios de la tangente en cada extremo.
         let k = 4.0 / 3.0 * (step / 4.0).tan() * r;
-        let (tx, ty) = (nx - px, ny - py);
-        let len = (tx * tx + ty * ty).sqrt().max(1e-6);
-        let (c1x, c1y) = (px + tx / len * k, py + ty / len * k);
-        let (c2x, c2y) = (nx - tx / len * k, ny - ty / len * k);
+        let (c1x, c1y) = (px - start.sin() * k, py + start.cos() * k);
+        let (c2x, c2y) = (nx + end.sin() * k, ny - end.cos() * k);
         let _ = write!(
             out,
             "{} {} {} {} {} {} c\n",
@@ -932,12 +915,7 @@ fn arc(out: &mut String, cx: f32, cy: f32, r: f32, from: f32, to: f32, geometry:
 }
 
 /// Escribe el polígono del elemento y lo rellena.
-fn polygon(
-    item: &Item,
-    geometry: &Geometry,
-    resources: &mut Resources,
-    out: &mut String,
-) {
+fn polygon(item: &Item, geometry: &Geometry, resources: &mut Resources, out: &mut String) {
     let Item::Polygon { points, color, .. } = item else {
         return;
     };
@@ -960,24 +938,18 @@ fn polygon(
 }
 
 /// Escribe la casilla de una lista de tareas.
-fn check(
-    item: &Item,
-    options: &Options,
-    geometry: &Geometry,
-    out: &mut String,
-) {
-    let Item::Check {
-        rect,
-        checked,
-        ..
-    } = item
-    else {
+fn check(item: &Item, options: &Options, geometry: &Geometry, out: &mut String) {
+    let Item::Check { rect, checked, .. } = item else {
         return;
     };
     let theme = options.theme;
     if *checked {
         out.push_str("q\n");
-        let _ = write!(out, "{} {} {} rg\n", theme.accent.r, theme.accent.g, theme.accent.b);
+        let _ = write!(
+            out,
+            "{} {} {} rg\n",
+            theme.accent.r, theme.accent.g, theme.accent.b
+        );
         rounded(out, *rect, [3.0; 4], geometry);
         out.push_str("f\n");
         let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
@@ -1017,9 +989,7 @@ fn check(
         let _ = write!(
             out,
             "{} {} {} rg\n",
-            theme.background.r,
-            theme.background.g,
-            theme.background.b
+            theme.background.r, theme.background.g, theme.background.b
         );
         rounded(out, inner, [2.0; 4], geometry);
         out.push_str("f\nQ\n");
@@ -1048,7 +1018,10 @@ mod tests {
         let wide = column_width(page(18.0, 18.0));
         assert!((narrow - (width - 144.0) / SCALE).abs() < 0.01);
         assert!((wide - (width - 36.0) / SCALE).abs() < 0.01);
-        assert!(wide > narrow, "con menos márgenes la columna debería ser más ancha");
+        assert!(
+            wide > narrow,
+            "con menos márgenes la columna debería ser más ancha"
+        );
     }
 
     /// La fuente de la prueba: Patrick Hand, que une la «f» con la «i».
@@ -1083,6 +1056,145 @@ mod tests {
     /// La geometría de la prueba: una página A4 con los márgenes de siempre.
     fn geometry() -> Geometry {
         Geometry::new(&options())
+    }
+
+    /// Los arcos de tablas y Mermaid siguen la circunferencia, no su cuerda.
+    #[test]
+    fn arcs_follow_the_circle_in_both_directions() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        for scale in [0.75, 1.0, 2.0] {
+            let geometry = Geometry {
+                scale,
+                ..geometry()
+            };
+            for from in [-PI, -FRAC_PI_2, 0.0, FRAC_PI_2] {
+                for direction in [-1.0, 1.0] {
+                    let mut out = String::new();
+                    arc(
+                        &mut out,
+                        20.0,
+                        30.0,
+                        6.0,
+                        from,
+                        from + direction * FRAC_PI_2,
+                        &geometry,
+                    );
+                    let start: Vec<f32> = out
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .split_whitespace()
+                        .filter_map(|value| value.parse().ok())
+                        .collect();
+                    let curves: Vec<Vec<f32>> = out
+                        .lines()
+                        .filter(|line| line.ends_with(" c"))
+                        .map(|line| {
+                            line.split_whitespace()
+                                .filter_map(|value| value.parse().ok())
+                                .collect()
+                        })
+                        .collect();
+                    let mut previous = (start[0], start[1]);
+                    for (index, curve) in curves.iter().enumerate() {
+                        let midpoint = (
+                            (previous.0 + 3.0 * curve[0] + 3.0 * curve[2] + curve[4]) / 8.0,
+                            (previous.1 + 3.0 * curve[1] + 3.0 * curve[3] + curve[5]) / 8.0,
+                        );
+                        let angle = from
+                            + direction * (index as f32 + 0.5) * FRAC_PI_2 / curves.len() as f32;
+                        let expected = (
+                            geometry.x(20.0 + 6.0 * angle.cos()),
+                            geometry.y(30.0 + 6.0 * angle.sin()),
+                        );
+                        assert!(
+                            (midpoint.0 - expected.0).hypot(midpoint.1 - expected.1) < 0.001,
+                            "arco aplanado: from={from}, direction={direction}, scale={scale}, {out}"
+                        );
+                        previous = (curve[4], curve[5]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// El radio se convierte de píxeles lógicos a puntos, como el rectángulo.
+    #[test]
+    fn rounded_radii_scale_with_the_page_geometry() {
+        let rect = Rect::new(10.0, 20.0, 100.0, 40.0);
+        for scale in [0.75, 1.0, 2.0] {
+            let geometry = Geometry {
+                scale,
+                ..geometry()
+            };
+            let mut out = String::new();
+            rounded(&mut out, rect, [5.0; 4], &geometry);
+            let start: Vec<f32> = out
+                .lines()
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .filter_map(|value| value.parse().ok())
+                .collect();
+            assert!((start[0] - geometry.x(rect.x + 5.0)).abs() < 0.001, "{out}");
+            assert!(
+                (start[1] - geometry.y(rect.bottom())).abs() < 0.001,
+                "{out}"
+            );
+        }
+    }
+
+    /// El recorte redondeado pertenece a la imagen, no al contenido que la sigue.
+    #[test]
+    fn embedded_images_use_a_local_rounded_clip_before_the_image_transform() {
+        use winc_preview::image::{Picture, Pixels, Source};
+        let picture = Picture {
+            width: 80,
+            height: 60,
+            format: "PNG",
+            file_size: 0,
+            source: Source::Raster(Pixels {
+                width: 80,
+                height: 60,
+                rgba: [255, 0, 0, 255].repeat(80 * 60),
+            }),
+            transparent: false,
+            density: 1,
+        };
+        let path = PathBuf::from("rounded-image.png");
+        let images = HashMap::from([(
+            path.clone(),
+            ImageSlot::Ready {
+                width: 80,
+                height: 60,
+                density: 1,
+                picture: Some(Arc::new(picture)),
+                pixels: Vec::new(),
+                drawing: Vec::new(),
+            },
+        )]);
+        let mut resources = Resources::default();
+        let mut out = String::new();
+        image_item(
+            &Item::Image {
+                rect: Rect::new(10.0, 20.0, 80.0, 60.0),
+                path,
+                at: None,
+            },
+            &geometry(),
+            &mut resources,
+            &images,
+            &mut out,
+        );
+        assert_eq!(
+            out.lines().filter(|line| line.ends_with(" c")).count(),
+            4,
+            "{out}"
+        );
+        let clipped = out.find("W n\n").expect("la imagen necesita un recorte");
+        let transformed = out.find(" cm\n").unwrap();
+        assert!(clipped < transformed, "{out}");
+        assert!(out.starts_with("q\n") && out.ends_with("Q\n"), "{out}");
     }
 
     /// Escribe una página con los elementos dados, con las dos pasadas de la exportación.

@@ -54,7 +54,7 @@ fn note_images(
             (rect.h * scale).round() as u32,
         );
         let ready = matches!(slots.get(path), Some(ImageSlot::Ready { pixels, .. })
-            if pixels.iter().any(|px| (px.width, px.height) == size));
+            if pixels.iter().any(|px| px.matches(size, scale)));
         if !ready {
             wanted.push((path.clone(), size));
         }
@@ -556,7 +556,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                         let size = ((r.w * scale).round() as u32, (r.h * scale).round() as u32);
                         let drawn = match md.images.get(path) {
                             Some(ImageSlot::Ready { pixels, .. }) => {
-                                pixels.iter().find(|px| (px.width, px.height) == size)
+                                pixels.iter().find(|px| px.matches(size, scale))
                             }
                             _ => None,
                         };
@@ -792,7 +792,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     }
     let missing: Vec<_> = wanted.iter().map(|(path, _)| path.clone()).collect();
     for (path, size) in wanted {
-        app.request_markdown_pixels(&path, size);
+        app.request_markdown_pixels(&path, size, frame.scale());
     }
     app.release_markdown_images(&images, &missing);
     draw_table_scrollbar(app, frame, chosen, area);

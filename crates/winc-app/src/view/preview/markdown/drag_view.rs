@@ -388,7 +388,7 @@ fn draw_card_items(
                 let scale = frame.scale();
                 let size = ((r.w * scale).round() as u32, (r.h * scale).round() as u32);
                 if let Some(ImageSlot::Ready { pixels, .. }) = images.get(path)
-                    && let Some(px) = pixels.iter().find(|px| (px.width, px.height) == size)
+                    && let Some(px) = pixels.iter().find(|px| px.matches(size, scale))
                 {
                     frame.pixels((r.x, r.y), px.width, px.height, &px.rgba, clip);
                 }

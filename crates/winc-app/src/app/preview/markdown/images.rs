@@ -63,7 +63,7 @@ impl App {
     /// 每张图同一时刻只在后台绘制一个尺寸：拖动改变窗口大小时每帧尺寸都不同，正在绘制时不提交，
     /// 当前尺寸完成后界面重绘，届时仍缺的尺寸再提交。解码后的图片已经释放时
     /// （见 [`Self::release_markdown_images`]）先重新读取。
-    pub(crate) fn request_markdown_pixels(&mut self, path: &Path, size: (u32, u32)) {
+    pub(crate) fn request_markdown_pixels(&mut self, path: &Path, size: (u32, u32), scale: f32) {
         let Some(ImageSlot::Ready {
             picture,
             pixels,
@@ -73,7 +73,7 @@ impl App {
         else {
             return;
         };
-        if pixels.iter().any(|p| (p.width, p.height) == size) || !drawing.is_empty() {
+        if pixels.iter().any(|p| p.matches(size, scale)) || !drawing.is_empty() {
             return;
         }
         drawing.push(size);
@@ -96,7 +96,13 @@ impl App {
                 (None, None) => Err(String::new()),
             };
             let done = match picture {
-                Ok(picture) => Done::Drawn(path, Arc::new(picture.render(size.0, size.1))),
+                Ok(picture) => Done::Drawn(
+                    path,
+                    Arc::new(winc_typeset::ImagePixels::new(
+                        picture.render(size.0, size.1),
+                        scale,
+                    )),
+                ),
                 Err(_) => Done::Undrawn(path, size),
             };
             if sender.send(done).is_ok()
