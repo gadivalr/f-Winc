@@ -265,6 +265,8 @@ pub struct Job {
     pub synctex: PathBuf,
     /// 编译日志。
     pub log: PathBuf,
+    /// 上次编译失败过：编译前先删掉 `latexmk` 的数据库，否则它拒绝重跑并只回旧错误。
+    pub fresh: bool,
 }
 
 /// 主文件所在目录中的 `latexmkrc`。
@@ -424,6 +426,7 @@ pub fn job(
         pdf: out.join(format!("{stem}.pdf")),
         synctex: out.join(format!("{stem}.synctex.gz")),
         log: out.join(format!("{stem}.log")),
+        fresh: false,
     }
 }
 
@@ -625,9 +628,11 @@ pub fn compile(
             let _ = std::fs::create_dir_all(out.join(dir));
         }
         // 上次编译失败时 latexmk 的数据库里记着失败；源文件没变它就拒绝重跑，只回
-        // 「gave an error in previous invocation」，真实原因就此被盖住。删掉它让
-        // latexmk 从当前状态重新判断（其他产物不动，参考文献等规则照常按依赖运行）。
-        if let Some(stem) = job.pdf.file_stem() {
+        // 「gave an error in previous invocation」，真实原因就此被盖住。上次失败过时
+        // 删掉它让 latexmk 重新判断；成功过则留着数据库，参考文献等规则按依赖增量运行。
+        if job.fresh
+            && let Some(stem) = job.pdf.file_stem()
+        {
             let _ = std::fs::remove_file(out.join(format!("{}.fdb_latexmk", stem.to_string_lossy())));
         }
     }
@@ -721,6 +726,23 @@ pub fn compile(
         .is_ok_and(|at| at >= started);
     // `latexmk` 没有改写 PDF 时，成功即可显示。
     let pdf = job.pdf.exists() && (output.status.success() || fresh);
+    // 编译出的 PDF 放回主文件所在的目录（覆盖同名文件），与缓存里的预览用的是同一份；
+    // SyncTeX 对照一起带上，外部阅读器打开项目里的 PDF 时也能反查源码。
+    if pdf
+        && let Some(stem) = job.pdf.file_stem()
+    {
+        let stem = stem.to_string_lossy();
+        let target = job.dir.join(format!("{stem}.pdf"));
+        if target != job.pdf {
+            let _ = std::fs::copy(&job.pdf, &target);
+        }
+        if job.synctex.is_file() {
+            let target = job.dir.join(format!("{stem}.synctex.gz"));
+            if target != job.synctex {
+                let _ = std::fs::copy(&job.synctex, &target);
+            }
+        }
+    }
     let failure = (!output.status.success() && problems.is_empty()).then(|| {
         let text = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);

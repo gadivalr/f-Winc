@@ -237,15 +237,18 @@ fn include_subdirectories_are_created_in_the_output_dir() {
 #[test]
 fn a_stale_latexmk_database_is_removed_before_compiling() {
     let shell = Shell::with_vars(vec![("PATH".into(), "/bin:/usr/bin".into())]);
-    let (root, run) = fake_compile(
+    let (root, mut run) = fake_compile(
         "latex-stale-fdb",
         "",
-        "test ! -e out/main.fdb_latexmk",
+        "touch out/main.pdf && test ! -e out/main.fdb_latexmk",
     );
+    run.fresh = true;
     let out = run.pdf.parent().unwrap().to_path_buf();
     std::fs::write(out.join("main.fdb_latexmk"), "stale").unwrap();
     let compiled = compile(&shell, &run, &Cancel::default(), |_| {}).unwrap();
     assert!(compiled.failure.is_none(), "{compiled:?}");
+    // 编译出的 PDF 落到主文件所在的目录，覆盖同名文件。
+    assert!(root.join("main.pdf").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
 
