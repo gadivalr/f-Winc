@@ -624,6 +624,12 @@ pub fn compile(
         for dir in include_out_dirs(&job.root) {
             let _ = std::fs::create_dir_all(out.join(dir));
         }
+        // 上次编译失败时 latexmk 的数据库里记着失败；源文件没变它就拒绝重跑，只回
+        // 「gave an error in previous invocation」，真实原因就此被盖住。删掉它让
+        // latexmk 从当前状态重新判断（其他产物不动，参考文献等规则照常按依赖运行）。
+        if let Some(stem) = job.pdf.file_stem() {
+            let _ = std::fs::remove_file(out.join(format!("{}.fdb_latexmk", stem.to_string_lossy())));
+        }
     }
     let mut command = shell.command(&job.program);
     // `tectonic` 的进度和带文件名的错误在标准错误里。

@@ -231,6 +231,24 @@ fn include_subdirectories_are_created_in_the_output_dir() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 回归：上次编译失败后，latexmk 的数据库记着失败，源文件没变时它拒绝重跑，只回
+/// 「gave an error in previous invocation」。编译前删掉该数据库，让它重新判断。
+#[cfg(unix)]
+#[test]
+fn a_stale_latexmk_database_is_removed_before_compiling() {
+    let shell = Shell::with_vars(vec![("PATH".into(), "/bin:/usr/bin".into())]);
+    let (root, run) = fake_compile(
+        "latex-stale-fdb",
+        "",
+        "test ! -e out/main.fdb_latexmk",
+    );
+    let out = run.pdf.parent().unwrap().to_path_buf();
+    std::fs::write(out.join("main.fdb_latexmk"), "stale").unwrap();
+    let compiled = compile(&shell, &run, &Cancel::default(), |_| {}).unwrap();
+    assert!(compiled.failure.is_none(), "{compiled:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn stalled_compiles_stop_and_say_why() {
