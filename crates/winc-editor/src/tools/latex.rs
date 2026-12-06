@@ -1,7 +1,7 @@
 //! 用本机的 TeX 编译 LaTeX 文档：找程序，判断主文件和引擎，运行编译并读出错误和进度。
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::tools::shell::Shell;
 use crate::tools::shell::process::{self, Cancel, RunError};
@@ -449,6 +449,72 @@ pub fn out_dir(cache: &Path, root: &Path) -> PathBuf {
     cache.join("latex").join(format!("{stem}-{hash:016x}"))
 }
 
+/// `\include{...}` 会把 `.aux` 写到产物目录的同名子目录里（相对主文件所在目录），编译程序
+/// 不会自己建那个子目录，缺了它第一次编译就停在第一行 `\include`（`I can't write on file
+/// '....aux'`）。返回要预先建好的相对目录；被引入的文件里再 `\include` 的一并跟进。
+#[allow(
+    clippy::disallowed_methods,
+    reason = "编译只在本机进行，见 `compiles_here`"
+)]
+fn include_out_dirs(root: &Path) -> Vec<PathBuf> {
+    use std::collections::HashSet;
+    let main_dir = root.parent().unwrap_or(Path::new(""));
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(file) = stack.pop() {
+        if !seen.insert(file.clone()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for name in included_names(&text) {
+            let relative = Path::new(&name);
+            // 只跟进主文件目录之内的相对路径；绝对路径与 `..` 写出的辅助文件不在产物目录里。
+            if relative.is_absolute()
+                || relative
+                    .components()
+                    .any(|component| component == Component::ParentDir)
+            {
+                continue;
+            }
+            if let Some(parent) = relative.parent()
+                && !parent.as_os_str().is_empty()
+                && !dirs.contains(&parent.to_path_buf())
+            {
+                dirs.push(parent.to_path_buf());
+            }
+            let mut candidate = main_dir.join(relative);
+            if candidate.extension().is_none() {
+                candidate.set_extension("tex");
+            }
+            if candidate.is_file() {
+                stack.push(candidate);
+            }
+        }
+    }
+    dirs
+}
+
+/// 文本里所有 `\include{...}` 的参数（不含 `\includeonly`）。
+fn included_names(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("\\include{") {
+        rest = &rest[at + "\\include{".len()..];
+        let Some(end) = rest.find('}') else {
+            break;
+        };
+        let name = rest[..end].trim();
+        if !name.is_empty() {
+            names.push(name.to_owned());
+        }
+        rest = &rest[end + 1..];
+    }
+    names
+}
+
 /// 编译没有任何输出多久后停下。测试中取 1 秒，要明显长于机器繁忙时启动脚本的时间
 /// 和测试脚本两次输出的间隔。
 const STALL: std::time::Duration = if cfg!(test) {
@@ -554,6 +620,10 @@ pub fn compile(
     let started = std::time::SystemTime::now();
     if let Some(out) = job.pdf.parent() {
         let _ = std::fs::create_dir_all(out);
+        // `\include` 的 `.aux` 子目录要先建好，否则编译停在第一行 `\include`。
+        for dir in include_out_dirs(&job.root) {
+            let _ = std::fs::create_dir_all(out.join(dir));
+        }
     }
     let mut command = shell.command(&job.program);
     // `tectonic` 的进度和带文件名的错误在标准错误里。

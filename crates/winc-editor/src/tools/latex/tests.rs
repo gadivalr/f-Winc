@@ -208,6 +208,29 @@ fn errors_without_a_file_belong_to_the_root_or_to_the_file_on_stderr() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 回归：`\include{Contenidos/Portada}` 的 `.aux` 写进产物目录的同名子目录；子目录不存在时
+/// 编译停在第一行 `\include`（`I can't write on file 'Contenidos/Portada.aux'`）。
+/// 编译前要把这些子目录建好。
+#[cfg(unix)]
+#[test]
+fn include_subdirectories_are_created_in_the_output_dir() {
+    let shell = Shell::with_vars(vec![("PATH".into(), "/bin:/usr/bin".into())]);
+    let (root, run) = fake_compile("latex-include-dirs", "", "exit 0");
+    std::fs::create_dir_all(root.join("Contenidos")).unwrap();
+    std::fs::write(root.join("Contenidos/Portada.tex"), "contenido").unwrap();
+    std::fs::write(
+        &run.root,
+        "\\documentclass{article}\n\\include{Contenidos/Portada}\n",
+    )
+    .unwrap();
+    let out = run.pdf.parent().unwrap().to_path_buf();
+    assert!(!out.join("Contenidos").exists());
+    let compiled = compile(&shell, &run, &Cancel::default(), |_| {}).unwrap();
+    assert!(compiled.failure.is_none(), "{compiled:?}");
+    assert!(out.join("Contenidos").is_dir());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn stalled_compiles_stop_and_say_why() {
