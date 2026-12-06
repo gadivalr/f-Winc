@@ -50,10 +50,16 @@ impl App {
 
     /// 把导出对话框里的值写进配置（并保存），供这次和以后的导出使用。
     ///
-    /// `values` 按对话框从上到下的顺序：纸张、正文字体、公式字体、字号、上、下、左、右留白。
+    /// `values` 按对话框从上到下的顺序：纸张、正文字体、公式字体、字号、上、下、左、右留白、
+    /// 页码位置（最后一个输入框只显示名字，值以 `page_number` 为准）。
     /// 字号是点，留白是毫米。写错的数字沿用原值，纸张认不出来时沿用原来的设置。
     /// `editor_styles` 是「用编辑区的样式」勾选项：勾上时配色与屏幕一致，不勾时是白底黑字。
-    pub(in crate::app) fn apply_pdf_options(&mut self, values: &[String], editor_styles: bool) {
+    pub(in crate::app) fn apply_pdf_options(
+        &mut self,
+        values: &[String],
+        editor_styles: bool,
+        page_number: winc_config::PdfPageNumber,
+    ) {
         let at = |i: usize| values.get(i).map_or("", String::as_str).trim();
         let number = |i: usize, fallback: f32| -> f32 {
             at(i).parse().unwrap_or(fallback)
@@ -91,6 +97,10 @@ impl App {
         config.pdf_margin_bottom = Some(margins[1]);
         config.pdf_margin_left = Some(margins[2]);
         config.pdf_margin_right = Some(margins[3]);
+        config.pdf_page_number = match page_number {
+            winc_config::PdfPageNumber::Off => None,
+            position => Some(position),
+        };
         self.save_config();
     }
 
@@ -200,6 +210,12 @@ impl App {
             math_specs: crate::app::math_specs(&copy),
             theme,
             page,
+            page_numbers: match config.pdf_page_number.unwrap_or_default() {
+                winc_config::PdfPageNumber::Off => winc_pdf::PageNumbers::Off,
+                winc_config::PdfPageNumber::Center => winc_pdf::PageNumbers::Center,
+                winc_config::PdfPageNumber::Right => winc_pdf::PageNumbers::Right,
+                winc_config::PdfPageNumber::Left => winc_pdf::PageNumbers::Left,
+            },
             syntax,
         }
     }

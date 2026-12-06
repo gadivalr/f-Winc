@@ -509,6 +509,7 @@ fn round_trips_through_json() {
         pdf_margin_bottom: Some(12.0),
         pdf_margin_left: Some(20.0),
         pdf_margin_right: Some(18.0),
+        pdf_page_number: Some(PdfPageNumber::Right),
         markdown_line_numbers: Some(false),
         markdown_drag: Some(true),
         markdown_shortcuts: Some(false),

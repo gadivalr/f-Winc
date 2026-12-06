@@ -18,7 +18,12 @@ pub enum PageSize {
 
 impl PageSize {
     /// Todos los tamaños, en el orden en que se muestran en la interfaz.
-    pub const ALL: [PageSize; 4] = [PageSize::A4, PageSize::Letter, PageSize::Legal, PageSize::A5];
+    pub const ALL: [PageSize; 4] = [
+        PageSize::A4,
+        PageSize::Letter,
+        PageSize::Legal,
+        PageSize::A5,
+    ];
 
     /// El nombre del tamaño, para la interfaz.
     pub fn name(self) -> &'static str {
@@ -148,6 +153,20 @@ pub fn classic_syntax(kind: TokenKind) -> Color {
     }
 }
 
+/// Dónde se dibuja el número de página: en el pie, dentro del margen inferior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageNumbers {
+    /// Sin numeración.
+    #[default]
+    Off,
+    /// Centrado en la columna de texto.
+    Center,
+    /// A la derecha de la columna de texto.
+    Right,
+    /// A la izquierda de la columna de texto.
+    Left,
+}
+
 /// Los parámetros de la exportación.
 ///
 /// Los tamaños van en puntos (1/72 de pulgada), la medida del PDF: el ancho de la columna sale de
@@ -168,6 +187,8 @@ pub struct Options {
     pub theme: Theme,
     /// La página.
     pub page: Page,
+    /// El número de página en el pie de cada página.
+    pub page_numbers: PageNumbers,
     /// El color de cada clase de marca de sintaxis, para los bloques de código.
     pub syntax: Box<dyn Fn(TokenKind) -> Color + Send>,
 }

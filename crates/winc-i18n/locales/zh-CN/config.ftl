@@ -54,6 +54,7 @@ config-vim-keys-invalid = { $name } 应为映射的数组，各项含 mode（nor
 config-background-fit-invalid = { $name } 的值只能是 fill、fit、stretch 或 tile，已忽略
 config-text-width-invalid = { $name } 的值只能是 standard、wide 或 full，已忽略
 config-pdf-page-size-invalid = { $name } 的值只能是 a4、letter、legal 或 a5，已忽略
+config-pdf-page-number-invalid = { $name } 的值只能是 off、center、right 或 left，已忽略
 config-pdf-margin-top = 上边距（毫米）
 config-pdf-margin-bottom = 下边距（毫米）
 config-pdf-margin-left = 左边距（毫米）

@@ -57,7 +57,7 @@ fn the_export_dialog_saves_the_options() {
     let (mut app, dir) = source_doc("md-export-dialog", "# Título\n");
     assert!(app.run_action(crate::keymap::Action::ExportPdf));
     let dialog = app.overlays.form_dialog.as_ref().unwrap();
-    assert_eq!(dialog.pdf_fields.len(), 8);
+    assert_eq!(dialog.pdf_fields.len(), 9);
     // 「用编辑区的样式」默认勾上。
     assert!(dialog.pdf_editor_styles);
     shoot_if_asked(&mut app, "pdf-export-dialog");
@@ -77,12 +77,20 @@ fn the_export_dialog_saves_the_options() {
         "18",
         "15",
         "16",
+        "Right",
     ];
     if let Some(dialog) = &mut app.overlays.form_dialog {
         for (field, value) in dialog.pdf_fields.iter_mut().zip(values) {
             field.set_text(value);
         }
     }
+    // 页码位置一栏同样用左右方向键切换：不显示 → 居中 → 右侧。
+    app.cycle_pdf_page_number(true);
+    app.cycle_pdf_page_number(true);
+    assert_eq!(
+        app.overlays.form_dialog.as_ref().unwrap().pdf_page_number,
+        winc_config::PdfPageNumber::Right
+    );
     app.submit_form_dialog();
     assert!(app.overlays.form_dialog.is_none());
     assert_eq!(app.config.pdf_page_size, Some(winc_config::PdfPageSize::A5));
@@ -93,6 +101,11 @@ fn the_export_dialog_saves_the_options() {
     assert_eq!(app.config.pdf_margin_right, Some(16.0));
     // 默认是用编辑区的样式。
     assert_eq!(app.config.pdf_editor_styles, Some(true));
+    assert_eq!(
+        app.config.pdf_page_number,
+        Some(winc_config::PdfPageNumber::Right)
+    );
+    assert_eq!(app.pdf_options().page_numbers, winc_pdf::PageNumbers::Right);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

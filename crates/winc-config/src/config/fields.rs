@@ -647,6 +647,19 @@ const PDF: &[Field] = &[
         },
         write: |config| config.pdf_margin_right.map(number),
     },
+    Field {
+        key: "pageNumber",
+        read: |config, value, name, problems| {
+            config.pdf_page_number = value
+                .as_str()
+                .and_then(PdfPageNumber::from_value)
+                .or_else(|| {
+                    problems.push(t!("config-pdf-page-number-invalid", name = name));
+                    None
+                });
+        },
+        write: |config| config.pdf_page_number.map(|position| Json::String(position.value().into())),
+    },
 ];
 
 /// `latex` 一节。

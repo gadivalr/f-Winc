@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use cpui_render::{Color, FontSet, FontSpec, FontStack, FontWeight};
-use winc_pdf::{export, Options, Page, Theme};
+use winc_pdf::{Options, Page, PageNumbers, Theme, export};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -46,6 +46,12 @@ fn main() {
             dark: false,
         },
         page: Page::default(),
+        page_numbers: match std::env::var("WINC_PAGE_NUMBERS").as_deref() {
+            Ok("center") => PageNumbers::Center,
+            Ok("right") => PageNumbers::Right,
+            Ok("left") => PageNumbers::Left,
+            _ => PageNumbers::Off,
+        },
         syntax: Box::new(|kind| match kind {
             winc_syntax::TokenKind::Keyword => Color::hex(0xcf222e),
             winc_syntax::TokenKind::String => Color::hex(0x0a3069),
@@ -57,5 +63,9 @@ fn main() {
     };
     let pdf = export(&text, input.parent(), &options).expect("no se pudo exportar");
     std::fs::write(&output, pdf).expect("no se pudo escribir el PDF");
-    println!("{}: {} bytes", output.display(), std::fs::metadata(&output).unwrap().len());
+    println!(
+        "{}: {} bytes",
+        output.display(),
+        std::fs::metadata(&output).unwrap().len()
+    );
 }

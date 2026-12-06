@@ -22,7 +22,7 @@ use winc_typeset::{ImageSlot, Item};
 
 use crate::font::{self, FaceUse, Loaded, Resolver, Used};
 use crate::image::{self, ImageData};
-use crate::options::{Options, Page as Sheet, SCALE};
+use crate::options::{Options, Page as Sheet, PageNumbers, SCALE};
 use crate::page::Page;
 
 /// El margen mínimo a los lados de la página, en puntos.
@@ -234,6 +234,7 @@ pub(crate) struct Link {
 /// Devuelve el flujo de contenido y los enlaces de la página.
 pub(crate) fn build(
     page: &Page,
+    page_number: usize,
     options: &Options,
     geometry: &Geometry,
     resolver: &mut Resolver,
@@ -272,7 +273,75 @@ pub(crate) fn build(
             Item::Spot { .. } | Item::Code { .. } | Item::Table { .. } => {}
         }
     }
+    footer_number(
+        options,
+        geometry,
+        resolver,
+        resources,
+        &mut out,
+        page_number,
+    );
     (out, links)
+}
+
+/// Escribe el número de página en el pie, dentro del margen inferior, si la opción lo pide.
+///
+/// Se dibuja con la fuente del texto y el color secundario, como un elemento más del flujo: la
+/// primera pasada anota sus glifos y quedan incrustados igual que los del documento.
+fn footer_number(
+    options: &Options,
+    geometry: &Geometry,
+    resolver: &mut Resolver,
+    resources: &mut Resources,
+    out: &mut String,
+    number: usize,
+) {
+    if options.page_numbers == PageNumbers::Off {
+        return;
+    }
+    let size = options.body_size;
+    if size <= 0.0 || !size.is_finite() {
+        return;
+    }
+    let chain = resolver.chain(&options.fonts, options.prose, 400, false);
+    let Some(face) = chain.first().cloned() else {
+        return;
+    };
+    let label = number.to_string();
+    let pieces = pieces(&face, &chain, resolver, &label, None, size, geometry);
+    if pieces.is_empty() {
+        return;
+    }
+    let text_w: f32 = pieces
+        .iter()
+        .map(|piece| piece.loaded.advance_of_glyph(piece.glyph, size))
+        .sum();
+    let content_w = column_width(options.page) * geometry.scale;
+    let offset = match options.page_numbers {
+        PageNumbers::Left => 0.0,
+        PageNumbers::Center => (content_w - text_w) / 2.0,
+        PageNumbers::Right => content_w - text_w,
+        PageNumbers::Off => 0.0,
+    }
+    .max(0.0);
+    let x = geometry.left + offset;
+    // La línea base va un poco bajo el centro del margen inferior; con un margen de cero
+    // queda a un tamaño de texto del borde, sin salirse de la página.
+    let y = (geometry.bottom / 2.0 - size * 0.35)
+        .max(size * 0.8)
+        .min((geometry.height - size).max(0.0));
+    let color = options.theme.muted;
+    out.push_str("q\n");
+    if let Some(state) = resources.state(color.a) {
+        let _ = write!(out, "/{state} gs\n");
+    }
+    let _ = write!(
+        out,
+        "{} {} {} rg\nBT\n1 0 0 1 {} {} Tm\n",
+        color.r, color.g, color.b, x, y
+    );
+    show(&pieces, &label, size, resources, out);
+    out.push_str("ET\nQ\n");
 }
 
 /// Escribe el texto del elemento.
@@ -1049,6 +1118,7 @@ mod tests {
                 dark: false,
             },
             page: Sheet::default(),
+            page_numbers: PageNumbers::Off,
             syntax: Box::new(|_| cpui_render::Color::hex(0x202020)),
         }
     }
@@ -1199,7 +1269,17 @@ mod tests {
 
     /// Escribe una página con los elementos dados, con las dos pasadas de la exportación.
     fn items_pdf(items: Vec<Item>) -> (Vec<u8>, String, Resources) {
-        let options = options();
+        items_pdf_numbered(items, PageNumbers::Off, 1)
+    }
+
+    /// Igual que [`items_pdf`], con numeración de página en el pie.
+    fn items_pdf_numbered(
+        items: Vec<Item>,
+        position: PageNumbers,
+        page_number: usize,
+    ) -> (Vec<u8>, String, Resources) {
+        let mut options = options();
+        options.page_numbers = position;
         let geometry = Geometry::new(&options);
         let page = Page { items };
         let images = HashMap::new();
@@ -1207,6 +1287,7 @@ mod tests {
         let mut resources = Resources::default();
         build(
             &page,
+            page_number,
             &options,
             &geometry,
             &mut resolver,
@@ -1216,6 +1297,7 @@ mod tests {
         resources.subset_fonts();
         let (content, links) = build(
             &page,
+            page_number,
             &options,
             &geometry,
             &mut resolver,
@@ -1230,6 +1312,52 @@ mod tests {
         )
         .expect("se debería poder escribir el PDF de la prueba");
         (pdf, content, resources)
+    }
+
+    /// El número de página va en el pie, en el borde elegido, y apagado no sale nada.
+    #[test]
+    fn page_number_sits_in_the_footer_where_chosen() {
+        let rule = || Item::Rule {
+            rect: Rect::new(0.0, 0.0, 10.0, 1.0),
+            color: cpui_render::Color::hex(0x202020),
+            thickness: 1.0,
+        };
+        // La posición (x, y) de cada texto dibujado, en puntos desde la esquina inferior.
+        let texts = |position: PageNumbers| -> Vec<(f32, f32)> {
+            let (pdf, content, _) = items_pdf_numbered(vec![rule()], position, 7);
+            check_pdf(&pdf, "footer-number");
+            content
+                .lines()
+                .filter_map(|line| {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    match parts.as_slice() {
+                        ["1", "0", "0", "1", x, y, "Tm"] => {
+                            Some((x.parse().ok()?, y.parse().ok()?))
+                        }
+                        _ => None,
+                    }
+                })
+                .collect()
+        };
+        assert!(texts(PageNumbers::Off).is_empty());
+        let left = texts(PageNumbers::Left);
+        let [(left_x, y)] = left.as_slice() else {
+            panic!("sin texto para Left");
+        };
+        let center = texts(PageNumbers::Center);
+        let [(center_x, _)] = center.as_slice() else {
+            panic!("sin texto para Center");
+        };
+        let right = texts(PageNumbers::Right);
+        let [(right_x, _)] = right.as_slice() else {
+            panic!("sin texto para Right");
+        };
+        // A4 con márgenes de 48 pt: la columna va de 48 a 547 pt y el pie, bajo el centro
+        // del margen inferior (48 pt), queda cerca del borde inferior de la página.
+        assert!(*left_x < 80.0, "left: {left_x}");
+        assert!((200.0..400.0).contains(center_x), "center: {center_x}");
+        assert!(*right_x > 450.0, "right: {right_x}");
+        assert!(*y < 48.0, "el número no está en el margen inferior: y={y}");
     }
 
     /// Comprueba la estructura del PDF con `qpdf` cuando está instalado.
@@ -1370,6 +1498,7 @@ mod tests {
         let mut resources = Resources::default();
         let (content, _) = build(
             &pages[0],
+            1,
             &options,
             &geometry,
             &mut resolver,

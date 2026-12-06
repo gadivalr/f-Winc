@@ -6,7 +6,7 @@
 //! es un flujo de contenido con los operadores de dibujo del PDF.
 //!
 //! ```
-//! use winc_pdf::{Options, Page, Theme};
+//! use winc_pdf::{Options, Page, PageNumbers, Theme};
 //!
 //! let options = Options {
 //!     body_size: 12.0,
@@ -24,6 +24,7 @@
 //!         dark: false,
 //!     },
 //!     page: Page::default(),
+//!     page_numbers: PageNumbers::Off,
 //!     syntax: Box::new(|_| cpui_render::Color::hex(0x0000ff)),
 //! };
 //! let pdf = winc_pdf::export("# Hola\n\ntexto\n", None, &options).unwrap();
@@ -40,7 +41,8 @@ mod shape;
 mod writer;
 
 pub use options::{
-    classic_syntax, mm_to_pt, pt_to_px, Options, Orientation, Page, PageSize, Theme, SCALE,
+    Options, Orientation, Page, PageNumbers, PageSize, SCALE, Theme, classic_syntax, mm_to_pt,
+    pt_to_px,
 };
 
 use std::fmt::Write as _;
@@ -68,9 +70,10 @@ pub fn export(text: &str, base: Option<&Path>, options: &Options) -> Result<Vec<
     let mut resolver = font::Resolver::new();
     let mut resources = Resources::default();
     // Primera pasada: saber qué glifos y qué imágenes se usan.
-    for page in &pages {
+    for (index, page) in pages.iter().enumerate() {
         content::build(
             page,
+            index + 1,
             options,
             &geometry,
             &mut resolver,
@@ -83,9 +86,10 @@ pub fn export(text: &str, base: Option<&Path>, options: &Options) -> Result<Vec<
     // Segunda pasada: escribir el contenido con los glifos ya recortados.
     let mut contents = Vec::new();
     let mut links = Vec::new();
-    for page in &pages {
+    for (index, page) in pages.iter().enumerate() {
         let (content, page_links) = content::build(
             page,
+            index + 1,
             options,
             &geometry,
             &mut resolver,

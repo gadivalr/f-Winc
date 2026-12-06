@@ -212,6 +212,8 @@ pub struct Config {
     pub pdf_margin_left: Option<f32>,
     /// 导出 PDF 的右边距（毫米）。
     pub pdf_margin_right: Option<f32>,
+    /// 导出 PDF 时页脚页码的位置；未设置时不显示页码。
+    pub pdf_page_number: Option<PdfPageNumber>,
     /// Markdown 文件的源代码是否也使用写作快捷键（标题、列表、链接等），默认为是；可编辑的
     /// 预览总是使用。
     pub markdown_shortcuts: Option<bool>,
@@ -861,6 +863,51 @@ impl PdfPageSize {
             "letter" => Some(PdfPageSize::Letter),
             "legal" => Some(PdfPageSize::Legal),
             "a5" => Some(PdfPageSize::A5),
+            _ => None,
+        }
+    }
+}
+
+/// 导出 PDF 时页脚页码的位置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PdfPageNumber {
+    /// 不显示页码。
+    #[default]
+    Off,
+    /// 居中。
+    Center,
+    /// 右对齐。
+    Right,
+    /// 左对齐。
+    Left,
+}
+
+impl PdfPageNumber {
+    /// 全部选项，顺序与导出对话框中菜单的顺序一致。
+    pub const ALL: [PdfPageNumber; 4] = [
+        PdfPageNumber::Off,
+        PdfPageNumber::Center,
+        PdfPageNumber::Right,
+        PdfPageNumber::Left,
+    ];
+
+    /// 配置文件中的写法。
+    pub fn value(self) -> &'static str {
+        match self {
+            PdfPageNumber::Off => "off",
+            PdfPageNumber::Center => "center",
+            PdfPageNumber::Right => "right",
+            PdfPageNumber::Left => "left",
+        }
+    }
+
+    /// 按配置文件中的写法读取；不认识时返回 `None`。
+    pub fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(PdfPageNumber::Off),
+            "center" => Some(PdfPageNumber::Center),
+            "right" => Some(PdfPageNumber::Right),
+            "left" => Some(PdfPageNumber::Left),
             _ => None,
         }
     }

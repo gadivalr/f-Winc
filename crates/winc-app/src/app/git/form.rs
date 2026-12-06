@@ -28,8 +28,20 @@ use crate::layout::{DialogLayout, DialogPart};
 /// 导出 PDF 时默认的留白（毫米）。
 const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
 
-/// 导出 PDF 对话框的输入框个数：纸张、正文字体、公式字体、字号、上、下、左、右留白。
-const PDF_FIELD_COUNT: usize = 8;
+/// 导出 PDF 对话框的输入框个数：纸张、正文字体、公式字体、字号、上、下、左、右留白、页码位置。
+const PDF_FIELD_COUNT: usize = 9;
+/// 页码位置所在输入框的序号（从上到下数，从 0 起）。
+pub(crate) const PDF_PAGE_NUMBER_FIELD: usize = 8;
+
+/// 页码位置在输入框里写成的文字（按当前语言）。
+fn pdf_page_number_label(position: winc_config::PdfPageNumber) -> &'static str {
+    match position {
+        winc_config::PdfPageNumber::Off => winc_i18n::t!("pdf-export-page-number-off"),
+        winc_config::PdfPageNumber::Center => winc_i18n::t!("pdf-export-page-number-center"),
+        winc_config::PdfPageNumber::Right => winc_i18n::t!("pdf-export-page-number-right"),
+        winc_config::PdfPageNumber::Left => winc_i18n::t!("pdf-export-page-number-left"),
+    }
+}
 
 /// 把数字写成输入框里的文字：整数不写小数点。
 fn format_number(value: f32) -> String {
@@ -185,6 +197,8 @@ pub(crate) struct FormDialog {
     pub pdf_fields: Vec<TextField>,
     /// 导出 PDF 时是否用编辑区的配色（白底黑字的经典样式是另一回事）。
     pub pdf_editor_styles: bool,
+    /// 导出 PDF 时页脚页码的位置；输入框里只显示它的名字，值以这里为准。
+    pub pdf_page_number: winc_config::PdfPageNumber,
     /// 打开对话框前的焦点，关闭以后还回去。
     back: Focus,
 }
@@ -340,8 +354,9 @@ impl App {
 
     /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、正文和公式的字体、字号和四边留白。
     pub(in crate::app) fn open_pdf_export_dialog(&mut self, doc: DocumentId) {
-        let (values, editor_styles) = {
+        let (values, editor_styles, page_number) = {
             let config = &self.config;
+            let page_number = config.pdf_page_number.unwrap_or_default();
             let values = [
                 config.pdf_page_size.unwrap_or_default().value().to_owned(),
                 config
@@ -363,8 +378,9 @@ impl App {
                 format_number(config.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
                 format_number(config.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
                 format_number(config.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
+                pdf_page_number_label(page_number).to_owned(),
             ];
-            (values, config.pdf_editor_styles.unwrap_or(true))
+            (values, config.pdf_editor_styles.unwrap_or(true), page_number)
         };
         self.show_form_dialog(
             FormKind::PdfExport(doc),
@@ -378,7 +394,30 @@ impl App {
                 field
             }).collect();
             dialog.pdf_editor_styles = editor_styles;
+            dialog.pdf_page_number = page_number;
         }
+    }
+
+    /// 在导出对话框的「页码」一栏按左右方向键切换位置：不显示、居中、右侧、左侧。
+    pub(in crate::app) fn cycle_pdf_page_number(&mut self, forward: bool) {
+        let Some(dialog) = &mut self.overlays.form_dialog else {
+            return;
+        };
+        let all = winc_config::PdfPageNumber::ALL;
+        let at = all
+            .iter()
+            .position(|&position| position == dialog.pdf_page_number)
+            .unwrap_or(0);
+        let next = if forward {
+            all[(at + 1) % all.len()]
+        } else {
+            all[(at + all.len() - 1) % all.len()]
+        };
+        dialog.pdf_page_number = next;
+        if let Some(field) = dialog.pdf_fields.get_mut(PDF_PAGE_NUMBER_FIELD) {
+            field.set_text(pdf_page_number_label(next));
+        }
+        self.request_redraw();
     }
 
     /// 在导出对话框的「纸张」一栏按左右方向键切换大小。
@@ -438,6 +477,7 @@ impl App {
             confirm_motion: None,
             pdf_fields: Vec::new(),
             pdf_editor_styles: true,
+            pdf_page_number: winc_config::PdfPageNumber::Off,
             back,
         });
         self.focus = Focus::Dialog;
@@ -789,8 +829,9 @@ impl App {
                 .map(|field| field.text().to_owned())
                 .collect();
             let editor_styles = dialog.pdf_editor_styles;
+            let page_number = dialog.pdf_page_number;
             self.close_form_dialog();
-            self.apply_pdf_options(&values, editor_styles);
+            self.apply_pdf_options(&values, editor_styles, page_number);
             self.export_pdf(doc);
             return;
         }

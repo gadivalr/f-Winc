@@ -417,7 +417,7 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     }
 }
 
-/// 绘制导出 PDF 的对话框：标题行、纸张/字体/字号/栏宽/四边留白八行输入框和底部按钮。
+/// 绘制导出 PDF 的对话框：标题行、纸张/字体/字号/栏宽/四边留白/页码九行输入框和底部按钮。
 fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
@@ -453,6 +453,7 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
         t!("pdf-export-margin-bottom"),
         t!("pdf-export-margin-left"),
         t!("pdf-export-margin-right"),
+        t!("pdf-export-page-numbers"),
     ]
     .into_iter()
     .enumerate()
@@ -476,8 +477,8 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
                 ""
             },
         );
-        if i == 0 {
-            // 纸张右边一对小箭头，提示可以用方向键切换。
+        if i == 0 || i == crate::app::git::form::PDF_PAGE_NUMBER_FIELD {
+            // 纸张与页码位置右边一对小箭头，提示可以用方向键切换。
             icons::fold_files(frame, (rect.right() - 10.0, center(*rect).1), false, p.text_dim, card);
         }
         // 字体输入框右端的按钮：列出已安装的字体。

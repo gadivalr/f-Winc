@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use cpui_render::{Color, FontSet, FontSpec};
-use winc_pdf::{export, Options, Page, Theme};
+use winc_pdf::{Options, Page, PageNumbers, Theme, export};
 
 /// Las opciones de la prueba: fuentes del sistema y colores claros.
 fn options() -> Options {
@@ -26,6 +26,7 @@ fn options() -> Options {
             dark: false,
         },
         page: Page::default(),
+        page_numbers: PageNumbers::Off,
         syntax: Box::new(|_| Color::hex(0x202020)),
     }
 }

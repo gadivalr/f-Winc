@@ -54,6 +54,7 @@ config-vim-keys-invalid = { $name } should be an array of mappings, each with mo
 config-background-fit-invalid = { $name } must be fill, fit, stretch, or tile; ignored
 config-text-width-invalid = { $name } must be standard, wide, or full; ignored
 config-pdf-page-size-invalid = { $name } must be a4, letter, legal, or a5; ignored
+config-pdf-page-number-invalid = { $name } must be off, center, right, or left; ignored
 config-pdf-margin-top = top margin (mm)
 config-pdf-margin-bottom = bottom margin (mm)
 config-pdf-margin-left = left margin (mm)

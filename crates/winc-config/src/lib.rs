@@ -15,8 +15,8 @@ mod version;
 
 pub use config::{
     AiProtocol, AutoPair, AutoPairs, AutoSave, BackgroundFit, Backup, BracketGuides, Config,
-    CursorStyle, FolderDrop, Imported, LogPlacement, OptionAsMeta, PdfPageSize, PullMode,
-    RenderWhitespace,
+    CursorStyle, FolderDrop, Imported, LogPlacement, OptionAsMeta, PdfPageNumber, PdfPageSize,
+    PullMode, RenderWhitespace,
     Saved, SearchStyle, SmoothCaret, TerminalRightClick, TextWidth, ThemeChoice, TreeSortOrder,
     VimClipboard, VimMapMode, VimMapping, WorktreeOpen, config_path, export_config, import_config,
     project_config_path, themes_dir,
