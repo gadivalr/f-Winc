@@ -6,7 +6,7 @@
 //! 按「创建」执行的操作随输入的名称变化（[`FormPlan`]）：新建工作树时可能是新建分支、签出已有的、
 //! 跟踪远程的，或者已经在别的工作树里签出着（主按钮换成「打开」）；不能做的原因写在框里。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use winc_editor::git::unique_dir;
@@ -27,6 +27,10 @@ use crate::layout::{DialogLayout, DialogPart};
 
 /// 导出 PDF 时默认的留白（毫米）。
 const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
+
+/// Tamaño en píxeles de cada miniatura de página de vista previa al exportar (solo Linux).
+const PDF_PREVIEW_THUMB_WIDTH: u32 = 200;
+const PDF_PREVIEW_THUMB_HEIGHT: u32 = 267;
 
 /// 导出 PDF 对话框的输入框个数：纸张、正文字体、公式字体、字号、上、下、左、右留白、页码位置。
 const PDF_FIELD_COUNT: usize = 9;
@@ -353,6 +357,8 @@ impl App {
     }
 
     /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、正文和公式的字体、字号和四边留白。
+    ///
+    /// 打开时会在后台渲染每页的预览图（仅 Linux），供对话框中显示。
     pub(in crate::app) fn open_pdf_export_dialog(&mut self, doc: DocumentId) {
         let (values, editor_styles, page_number) = {
             let config = &self.config;
@@ -395,6 +401,31 @@ impl App {
             }).collect();
             dialog.pdf_editor_styles = editor_styles;
             dialog.pdf_page_number = page_number;
+        }
+        // 打开导出对话框时在后台渲染每页的 PDF 预览图（仅 Linux）。
+        #[cfg(target_os = "linux")]
+        {
+            let Some(document) = self.editor.document(doc) else { return; };
+            let Some(rope) = document.text().rope() else { return; };
+            let text = rope.to_string();
+            let base = document
+                .path
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(Path::to_path_buf);
+            let options = self.pdf_options();
+            let Some(proxy) = self.link.proxy.clone() else { return; };
+            winc_editor::background::spawn(move || {
+                let result = winc_pdf::export_with_previews(
+                    &text,
+                    base.as_deref(),
+                    &options,
+                    PDF_PREVIEW_THUMB_WIDTH,
+                    PDF_PREVIEW_THUMB_HEIGHT,
+                );
+                let previews = result.ok().map(|(_pdf, previews)| previews);
+                let _ = proxy.send_event(UserEvent::PdfPreviewsReady(previews));
+            });
         }
     }
 
@@ -493,6 +524,10 @@ impl App {
         let Some(dialog) = self.overlays.form_dialog.take() else {
             return;
         };
+        // Limpiar las vistas previas de página del PDF al cerrar el diálogo de exportación.
+        if matches!(dialog.kind, FormKind::PdfExport(_)) {
+            self.pdf_page_previews = None;
+        }
         // 克隆完成前关闭对话框即取消克隆。
         if dialog.running.is_some() && matches!(dialog.kind, FormKind::Clone(_)) {
             self.cancel_clone();

@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use winc_i18n::t;
-use winc_pdf::{export, Options, Page, Theme};
+#[cfg(not(target_os = "linux"))]
+use winc_pdf::export;
+use winc_pdf::{Options, Page, Theme};
 
 use super::*;
 use crate::app::lifecycle::appearance::{font_set, math_font_kind};
@@ -123,13 +125,22 @@ impl App {
         let options = self.pdf_options();
         let Some(proxy) = self.link.proxy.clone() else {
             // 没有事件循环（测试中）：就地导出。
-            let error = write_pdf(&text, base.as_deref(), &options, &path).err();
+            let result = write_pdf(&text, base.as_deref(), &options, &path);
+            let (error, previews) = match result {
+                Ok((_pdf, previews)) => (None, Some(previews)),
+                Err(error) => (Some(error), None),
+            };
+            self.pdf_page_previews = previews;
             self.pdf_finished(&path, error);
             return;
         };
         let task = move || {
-            let error = write_pdf(&text, base.as_deref(), &options, &path).err();
-            let _ = proxy.send_event(UserEvent::PdfExported(path, error));
+            let result = write_pdf(&text, base.as_deref(), &options, &path);
+            let (error, previews) = match result {
+                Ok((_pdf, previews)) => (None, Some(previews)),
+                Err(error) => (Some(error), None),
+            };
+            let _ = proxy.send_event(UserEvent::PdfExported(path, error, previews));
         };
         winc_editor::background::spawn(task);
     }
@@ -248,9 +259,34 @@ fn clamp(value: f32, range: std::ops::RangeInclusive<f32>) -> f32 {
     value.clamp(*range.start(), *range.end())
 }
 
-/// 把 `text` 排版成 PDF 并写进 `path`；出错时返回原因。
+/// Tamaño en píxeles de cada miniatura de página generada al exportar (solo Linux).
+const PDF_PREVIEW_WIDTH: u32 = 768;
+const PDF_PREVIEW_HEIGHT: u32 = 1024;
+
+/// 把 `text` 排版成 PDF y escribe `path`； en Linux también renderiza una vista previa de cada página.
 #[allow(clippy::disallowed_methods, reason = "只访问本机：导出的 PDF 写在用户选的本机位置")]
-fn write_pdf(text: &str, base: Option<&Path>, options: &Options, path: &Path) -> Result<(), String> {
-    let pdf = export(text, base, options)?;
-    std::fs::write(path, pdf).map_err(|error| error.to_string())
+fn write_pdf(
+    text: &str,
+    base: Option<&Path>,
+    options: &Options,
+    path: &Path,
+) -> Result<(Vec<u8>, Vec<winc_preview::image::Pixels>), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let (pdf, previews) = winc_pdf::export_with_previews(
+            text,
+            base,
+            options,
+            PDF_PREVIEW_WIDTH,
+            PDF_PREVIEW_HEIGHT,
+        )?;
+        std::fs::write(path, &pdf).map_err(|error| error.to_string())?;
+        Ok((pdf, previews))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let pdf = export(text, base, options)?;
+        std::fs::write(path, pdf).map_err(|error| error.to_string())?;
+        Ok((pdf, Vec::new()))
+    }
 }

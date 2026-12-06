@@ -17,8 +17,10 @@ const QUESTION_W: f32 = 520.0;
 const QUESTION_LABEL_W: f32 = 76.0;
 /// 导出 PDF 对话框的宽度（逻辑像素）：九行输入框与最长的「Bottom margin (mm)」标签同行放得下。
 const PDF_W: f32 = 600.0;
-/// 导出 PDF 对话框的名称列宽度（逻辑像素）：「Bottom margin (mm)」在较大的界面字号与手写字体下也放得下。
+/// 导出 PDF 对话框的 nombre column宽度（逻辑像素）：「Bottom margin (mm)」在较大的界面字号与手写字体下也放得下。
 const PDF_LABEL_W: f32 = 160.0;
+/// 导出 PDF 对话框中页面预览缩略图区域的高度（仅 Linux）。
+const PDF_THUMB_H: f32 = 120.0;
 
 /// 交互式变基对话框的宽度（逻辑像素）：提交说明在一行内可读。
 const REBASE_W: f32 = 640.0;
@@ -113,8 +115,10 @@ pub struct DialogLayout {
     pub cancel: Rect,
     /// 主按钮。
     pub confirm: Rect,
-    /// 导出 PDF 对话框的各个输入框，按从上到下的顺序；其他对话框为空。
+    /// 导出 PDF 对话框的各个输入框，按从上 a下的顺序；其他对话框为空。
     pub pdf_fields: Vec<Rect>,
+    /// Área donde se dibujan las miniaturas de páginas del PDF (solo Linux); `None` cuando no hay previews.
+    pub pdf_thumbnails: Option<Rect>,
 }
 
 impl DialogLayout {
@@ -238,6 +242,7 @@ impl DialogLayout {
             cancel: at(cancel),
             confirm: at(confirm),
             pdf_fields: Vec::new(),
+            pdf_thumbnails: None,
         }
     }
 
@@ -358,6 +363,10 @@ impl DialogLayout {
         y += 2.0;
         let option = Rect::new(cx, y, cw, DIALOG_FIELD_H);
         y = option.bottom();
+        y += 8.0;
+        // Area de miniaturas de página de vista previa de PDF (solo Linux).
+        let thumbnails = Rect::new(cx, y, cw, PDF_THUMB_H);
+        y = thumbnails.bottom();
         y += 16.0;
         let confirm = Rect::new(
             x + inner - DIALOG_BUTTON_W,
@@ -387,6 +396,7 @@ impl DialogLayout {
             options: vec![(DialogPart::PdfStyles, at(option))],
             cancel: at(cancel),
             confirm: at(confirm),
+            pdf_thumbnails: Some(at(thumbnails)),
             ..DialogLayout::default()
         }
     }

@@ -102,6 +102,29 @@ pub fn export(text: &str, base: Option<&Path>, options: &Options) -> Result<Vec<
     write(&contents, &links, &resources, &geometry)
 }
 
+/// Exporta el Markdown `text` a PDF y devuelve también una vista previa renderizada
+/// de cada página, lista para mostrar en la interfaz al momento de exportar.
+///
+/// Solo disponible en Linux, donde `winc-preview` renderiza el PDF con Poppler/Cairo.
+/// `preview_width`/`preview_height` son el tamaño en píxeles de cada miniatura de página.
+#[cfg(target_os = "linux")]
+pub fn export_with_previews(
+    text: &str,
+    base: Option<&Path>,
+    options: &Options,
+    preview_width: u32,
+    preview_height: u32,
+) -> Result<(Vec<u8>, Vec<winc_preview::image::Pixels>), String> {
+    let pdf = export(text, base, options)?;
+    let doc = winc_preview::pdf::Document::from_bytes(&pdf)?;
+    let mut previews = Vec::with_capacity(doc.pages().len());
+    for index in 0..doc.pages().len() {
+        let pixels = doc.render(index, preview_width, preview_height)?;
+        previews.push(pixels);
+    }
+    Ok((pdf, previews))
+}
+
 /// Escribe el PDF: los recursos, las páginas y el índice.
 fn write(
     contents: &[String],

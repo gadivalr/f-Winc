@@ -127,6 +127,7 @@ impl App {
                 latex: preview::latex::LatexBuilds::default(),
                 split_share: None,
             },
+            pdf_page_previews: None,
             motion: crate::app::animation::Motions {
                 setup_intro: None,
                 setup_outro: None,
