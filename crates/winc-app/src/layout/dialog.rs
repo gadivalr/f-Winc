@@ -15,6 +15,10 @@ pub const QUESTION_LINE_H: f32 = 18.0;
 const QUESTION_W: f32 = 520.0;
 /// 询问对话框的名称列宽度（逻辑像素）：容纳英文名称中最长的 `Fingerprint`。
 const QUESTION_LABEL_W: f32 = 76.0;
+/// 导出 PDF 对话框的宽度（逻辑像素）：九行输入框与最长的「Bottom margin (mm)」标签同行放得下。
+const PDF_W: f32 = 600.0;
+/// 导出 PDF 对话框的名称列宽度（逻辑像素）：「Bottom margin (mm)」在较大的界面字号与手写字体下也放得下。
+const PDF_LABEL_W: f32 = 160.0;
 
 /// 交互式变基对话框的宽度（逻辑像素）：提交说明在一行内可读。
 const REBASE_W: f32 = 640.0;
@@ -328,11 +332,13 @@ impl DialogLayout {
     /// 输入框下面有「用编辑区的样式」勾选项；第 1、2 个输入框（正文和公式的字体）右端各有一个
     /// 按钮，列出已安装的字体。
     pub fn pdf_export(window: Rect, inputs: usize) -> Self {
-        let w = QUESTION_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
+        let w = PDF_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
         let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
+        // 窗口很窄时名称列至多占内宽的四成，剩下的留给输入框。
+        let label_w = PDF_LABEL_W.min(inner * 0.4);
         let x = SETTINGS_PAD;
-        let cx = x + QUESTION_LABEL_W + DIALOG_LABEL_GAP;
-        let cw = (inner - QUESTION_LABEL_W - DIALOG_LABEL_GAP).max(0.0);
+        let cx = x + label_w + DIALOG_LABEL_GAP;
+        let cw = (inner - label_w - DIALOG_LABEL_GAP).max(0.0);
         let header = Rect::new(0.0, 0.0, w, SETTINGS_HEADER);
         let close = Rect::new(
             w - 12.0 - BUTTON,
@@ -344,7 +350,7 @@ impl DialogLayout {
         let mut labels = Vec::new();
         let mut fields = Vec::new();
         for _ in 0..inputs {
-            labels.push(Rect::new(x, y, QUESTION_LABEL_W, DIALOG_FIELD_H));
+            labels.push(Rect::new(x, y, label_w, DIALOG_FIELD_H));
             fields.push(Rect::new(cx, y, cw, DIALOG_FIELD_H));
             y += DIALOG_FIELD_H + DIALOG_GAP;
         }

@@ -23,6 +23,25 @@ fn sidebar_and_tab_bar_share_an_edge_while_opening() {
 }
 
 #[test]
+fn pdf_export_dialog_fits_its_longest_label() {
+    // 「Bottom margin (mm)」es la etiqueta más larga: con 76 px de columna quedaba cortada
+    // a la izquierda del diálogo. La columna propia del diálogo de exportación la contiene.
+    let layout = DialogLayout::pdf_export(Rect::new(0.0, 0.0, 1280.0, 820.0), 8);
+    assert_eq!(layout.card.w, 600.0);
+    assert_eq!(layout.labels.len(), 8);
+    for label in &layout.labels {
+        assert!(label.w >= 150.0, "{label:?}");
+    }
+    assert!(layout.pdf_fields[0].x > layout.labels[0].right());
+    assert!(layout.pdf_fields[0].w > 200.0, "{:?}", layout.pdf_fields[0]);
+
+    // En una ventana estrecha el diálogo se encoge sin romper la geometría.
+    let narrow = DialogLayout::pdf_export(Rect::new(0.0, 0.0, 320.0, 480.0), 8);
+    assert!(narrow.card.w <= 320.0);
+    assert!(narrow.pdf_fields.iter().all(|field| field.w >= 0.0));
+}
+
+#[test]
 fn hit_takes_the_first_region_under_the_point() {
     let regions = [
         (Rect::new(0.0, 0.0, 10.0, 10.0), 'a'),
