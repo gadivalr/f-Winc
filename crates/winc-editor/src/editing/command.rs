@@ -520,7 +520,10 @@ impl Document {
                 sel,
                 &normalize_newlines(s, line_ending),
             )),
-            Command::Newline => Some(edit::newline(text, sel, &options)),
+            Command::Newline => Some(
+                latex_newline(text, sel, language, &options)
+                    .unwrap_or_else(|| edit::newline(text, sel, &options)),
+            ),
             &Command::Backspace { word } => {
                 if !word && inside_empty_pair(text, sel, language, auto_pairs) {
                     edit::delete_pair(text, sel)
@@ -531,7 +534,10 @@ impl Document {
             &Command::Delete { word } => edit::delete_forward(text, sel, word),
             Command::DeleteToLineStart => edit::delete_to_line_start(text, sel),
             Command::DeleteToLineEnd => edit::delete_to_line_end(text, sel),
-            Command::Indent => Some(edit::indent(text, sel, &options)),
+            Command::Indent => Some(
+                latex_snippet(text, sel, language, &options)
+                    .unwrap_or_else(|| edit::indent(text, sel, &options)),
+            ),
             Command::IndentLines => Some(edit::indent_lines(text, sel, &options)),
             Command::Outdent => edit::outdent(text, sel, &options),
             Command::ToggleComment => {
@@ -595,6 +601,244 @@ fn normalize_newlines<'a>(s: &'a str, line_ending: &str) -> Cow<'a, str> {
         unified
     } else {
         unified.replace('\n', line_ending)
+    })
+}
+
+/// LaTeX 回车：在以 `\begin{环境}`（可带可选/必需参数）结尾的行后回车时，在下一行补上
+/// `\end{环境}`，光标停在两行之间的空行上。光标不在行尾、该环境后面已有对应的 `\end`、或
+/// 不是 LaTeX 文档时返回 `None`，按普通回车处理。
+fn latex_newline(
+    text: &impl Lines,
+    sel: Selection,
+    language: &Language,
+    options: &EditOptions<'_>,
+) -> Option<Transaction> {
+    if language.id != "latex" || !sel.is_empty() {
+        return None;
+    }
+    let pos = sel.head;
+    let line = text.line_of(pos);
+    let line_start = text.line_start(line);
+    let line_end = text.line_end(line);
+    // 光标后同一行还有文字时不补：普通回车拆行即可。
+    if !text.substring(pos, line_end).trim().is_empty() {
+        return None;
+    }
+    let prefix = text.substring(line_start, pos);
+    let trimmed = prefix.trim_end();
+    let begin = trimmed.rfind("\\begin{")?;
+    // `\begin` 在注释里不算。
+    if trimmed[..begin].contains('%') {
+        return None;
+    }
+    let rest = &trimmed[begin + "\\begin{".len()..];
+    let close = rest.find('}')?;
+    let name = &rest[..close];
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '*' | '@'))
+    {
+        return None;
+    }
+    // `\begin{...}` 之后只能跟空白和成对的参数（`[htbp]`、`{cc}` 等）。
+    if !latex_args(&rest[close + 1..]) {
+        return None;
+    }
+    // 后面已经有这个环境的 `\end`（例如片段插入的成对环境）时不再补一个。
+    if latex_end_after(text, pos, name) {
+        return None;
+    }
+
+    let indent: String = prefix
+        .chars()
+        .take_while(|&c| c == ' ' || c == '\t')
+        .collect();
+    let le = options.line_ending;
+    let middle = format!("{le}{indent}{}", options.indent_unit);
+    let inserted = format!("{middle}{le}{indent}\\end{{{name}}}");
+    let caret = pos + middle.chars().count();
+    let mut transaction = edit::replace_selection(text, sel, &inserted, EditKind::Other);
+    transaction.after = Selection::point(caret);
+    Some(transaction)
+}
+
+/// `s` 是否只是空白与成对的参数组（`[...]`、`{...}`，可嵌套同种括号）。
+fn latex_args(s: &str) -> bool {
+    let mut chars = s.chars();
+    loop {
+        match chars.next() {
+            None => return true,
+            Some(c) if c.is_whitespace() => {}
+            Some(open @ ('[' | '{')) => {
+                let close = if open == '[' { ']' } else { '}' };
+                let mut depth = 1;
+                let mut closed = false;
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => {
+                            chars.next();
+                        }
+                        c if c == open => depth += 1,
+                        c if c == close => {
+                            depth -= 1;
+                            if depth == 0 {
+                                closed = true;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if !closed {
+                    return false;
+                }
+            }
+            Some(_) => return false,
+        }
+    }
+}
+
+/// 位置 `from` 之后是否还有与本环境配对的 `\end{name}`：从深度 1 起数同名环境的开/闭，
+/// 深度归零即已有配对的结束。
+fn latex_end_after(text: &impl Lines, from: usize, name: &str) -> bool {
+    let hay = text.substring(from, text.end_pos());
+    let begin = format!("\\begin{{{name}}}");
+    let end = format!("\\end{{{name}}}");
+    let mut depth = 1i32;
+    let mut at = 0;
+    while at < hay.len() {
+        let next_begin = hay[at..].find(&begin).map(|i| at + i);
+        let next_end = hay[at..].find(&end).map(|i| at + i);
+        match (next_begin, next_end) {
+            (Some(b), Some(e)) if b < e => {
+                depth += 1;
+                at = b + begin.len();
+            }
+            (_, Some(e)) => {
+                depth -= 1;
+                if depth == 0 {
+                    return true;
+                }
+                at = e + end.len();
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// LaTeX 片段：行首只写了触发词时按 Tab 整段替换。触发词须单独占一行首（前面只有空白），
+/// 行内正文里的同名单词不会展开，照常缩进。展开后选中第一处占位文字，直接键入即可替换。
+fn latex_snippet(
+    text: &impl Lines,
+    sel: Selection,
+    language: &Language,
+    options: &EditOptions<'_>,
+) -> Option<Transaction> {
+    if language.id != "latex" || !sel.is_empty() {
+        return None;
+    }
+    let pos = sel.head;
+    let line = text.line_of(pos);
+    let line_start = text.line_start(line);
+    let prefix = text.substring(line_start, pos);
+    let chars: Vec<char> = prefix.chars().collect();
+    let mut start = chars.len();
+    while start > 0 && (chars[start - 1].is_ascii_alphanumeric() || chars[start - 1] == '_') {
+        start -= 1;
+    }
+    let trigger: String = chars[start..].iter().collect();
+    let template = latex_snippet_template(&trigger)?;
+    // 行首规则：触发词之前只能有空白，本行的缩进在展开后保留。
+    if !chars[..start].iter().all(|&c| c == ' ' || c == '\t') {
+        return None;
+    }
+    let base: String = chars[..start].iter().collect();
+
+    // 模板里每行开头的制表符表示一级缩进，第一处 `⟦…⟧` 是展开后要选中的占位文字。
+    let mut built = String::new();
+    for (i, template_line) in template.lines().enumerate() {
+        let levels = template_line.chars().take_while(|&c| c == '\t').count();
+        let content = &template_line[levels..];
+        if i > 0 {
+            built.push_str(options.line_ending);
+            if !content.is_empty() {
+                built.push_str(&base);
+                for _ in 0..levels {
+                    built.push_str(options.indent_unit);
+                }
+            }
+        }
+        built.push_str(content);
+    }
+
+    let mut clean = String::new();
+    let mut placeholder: Option<(usize, usize)> = None;
+    let mut opening: Option<usize> = None;
+    for c in built.chars() {
+        match c {
+            '⟦' => {
+                if placeholder.is_none() && opening.is_none() {
+                    opening = Some(clean.chars().count());
+                }
+            }
+            '⟧' => {
+                if placeholder.is_none()
+                    && let Some(from) = opening.take()
+                {
+                    placeholder = Some((from, clean.chars().count()));
+                }
+            }
+            _ => clean.push(c),
+        }
+    }
+    let (from, to) = placeholder?;
+
+    let word_start = line_start + start;
+    let mut transaction = edit::replace_selection(
+        text,
+        Selection::new(word_start, pos),
+        &clean,
+        EditKind::Other,
+    );
+    transaction.after = Selection::new(word_start + from, word_start + to);
+    Some(transaction)
+}
+
+/// 触发词对应的片段模板（`⟦…⟧` 标出占位文字）；没有这个触发词时为 `None`。
+fn latex_snippet_template(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "fig" | "figure" => {
+            "\\begin{figure}[htbp]\n\t\\centering\n\t\\includegraphics[width=\\textwidth]{⟦archivo⟧}\n\t\\caption{⟦pie⟧}\n\t\\label{fig:⟦etiqueta⟧}\n\\end{figure}"
+        }
+        "tab" | "table" => {
+            "\\begin{table}[htbp]\n\t\\centering\n\t\\begin{tabular}{⟦cc⟧}\n\t\t\\toprule\n\t\t⟦columna1⟧ & columna2 \\\\\n\t\t\\midrule\n\t\tdato & dato \\\\\n\t\t\\bottomrule\n\t\\end{tabular}\n\t\\caption{⟦pie⟧}\n\t\\label{tab:⟦etiqueta⟧}\n\\end{table}"
+        }
+        "eq" | "eqn" | "equation" => "\\begin{equation}\n\t⟦contenido⟧\n\\end{equation}",
+        "align" => "\\begin{align}\n\t⟦a &= b⟧ \\\\\n\\end{align}",
+        "enum" | "enumerate" => "\\begin{enumerate}\n\t\\item ⟦elemento⟧\n\\end{enumerate}",
+        "item" | "items" | "itemize" => "\\begin{itemize}\n\t\\item ⟦elemento⟧\n\\end{itemize}",
+        "doc" | "document" => {
+            "\\documentclass[12pt]{article}\n\n\\usepackage{graphicx}\n\\usepackage{booktabs}\n\n\\begin{document}\n\n⟦contenido⟧\n\n\\end{document}"
+        }
+        "sec" | "section" => "\\section{⟦titulo⟧}",
+        "subsec" | "subsection" => "\\subsection{⟦titulo⟧}",
+        "subsubsec" | "subsubsection" => "\\subsubsection{⟦titulo⟧}",
+        "chap" | "chapter" => "\\chapter{⟦titulo⟧}",
+        "part" => "\\part{⟦titulo⟧}",
+        "img" | "includegraphics" => "\\includegraphics[width=0.8\\textwidth]{⟦archivo⟧}",
+        "href" => "\\href{⟦url⟧}{⟦texto⟧}",
+        "center" => "\\begin{center}\n\t⟦contenido⟧\n\\end{center}",
+        "quote" => "\\begin{quote}\n\t⟦contenido⟧\n\\end{quote}",
+        "abstract" => "\\begin{abstract}\n\t⟦contenido⟧\n\\end{abstract}",
+        "proof" => "\\begin{proof}\n\t⟦contenido⟧\n\\end{proof}",
+        "theorem" => "\\begin{theorem}\n\t⟦enunciado⟧\n\\end{theorem}",
+        "lemma" => "\\begin{lemma}\n\t⟦enunciado⟧\n\\end{lemma}",
+        "corollary" => "\\begin{corollary}\n\t⟦enunciado⟧\n\\end{corollary}",
+        "frame" => "\\begin{frame}{⟦titulo⟧}\n\t⟦contenido⟧\n\\end{frame}",
+        "minipage" => "\\begin{minipage}{⟦0.5⟧\\textwidth}\n\t⟦contenido⟧\n\\end{minipage}",
+        _ => return None,
     })
 }
 

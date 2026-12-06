@@ -380,6 +380,97 @@ fn comment_toggling_skips_astro_frontmatter_fences() {
     assert_eq!(toggled(2, 2).0, src);
 }
 
+#[test]
+fn latex_enter_after_begin_adds_matching_end() {
+    let mut d = doc("main.tex", "\\begin{figure}", 14);
+    d.execute(Command::Newline, 10, 4);
+    assert_eq!(text(&d), "\\begin{figure}\n  \n\\end{figure}");
+    assert_eq!(d.selection, Selection::point(17));
+
+    // 缩进与既有缩进一致；可选参数不影响补全。
+    let src = "  \\begin{itemize}[foo]";
+    let mut d = doc("main.tex", src, src.chars().count());
+    d.execute(Command::Newline, 10, 4);
+    assert_eq!(text(&d), "  \\begin{itemize}[foo]\n    \n  \\end{itemize}");
+
+    // 星号环境与必需参数同样补全。
+    let mut d = doc("main.tex", "\\begin{figure*}", 15);
+    d.execute(Command::Newline, 10, 4);
+    assert_eq!(text(&d), "\\begin{figure*}\n  \n\\end{figure*}");
+
+    let mut d = doc("main.tex", "\\begin{tabular}{cc}", 19);
+    d.execute(Command::Newline, 10, 4);
+    assert_eq!(text(&d), "\\begin{tabular}{cc}\n  \n\\end{tabular}");
+
+    // 撤销一次就撤掉补全的整段。
+    d.execute(Command::Undo, 10, 4);
+    assert_eq!(text(&d), "\\begin{tabular}{cc}");
+}
+
+#[test]
+fn latex_enter_keeps_normal_newline_when_end_exists_or_cursor_is_midline() {
+    // 后面已有配对的 `\end`：不再补一个，只正常换行。
+    let mut d = doc("main.tex", "\\begin{figure}\n\\end{figure}", 14);
+    d.execute(Command::Newline, 10, 4);
+    assert_eq!(text(&d), "\\begin{figure}\n\n\\end{figure}");
+
+    // 光标不在行尾：正常拆行，不补 `\end`。
+    let mut d = doc("main.tex", "\\begin{figure} texto", 14);
+    d.execute(Command::Newline, 10, 4);
+    assert_eq!(text(&d), "\\begin{figure}\n texto");
+
+    // 非 LaTeX 文档没有这条规则。
+    let mut d = doc("a.py", "\\begin{figure}", 14);
+    d.execute(Command::Newline, 10, 4);
+    assert!(!text(&d).contains("\\end{figure}"), "{}", text(&d));
+}
+
+#[test]
+fn latex_tab_expands_snippets_at_line_start() {
+    let mut d = doc("main.tex", "figure", 6);
+    d.execute(Command::Indent, 10, 4);
+    let expected = "\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=\\textwidth]{archivo}\n  \\caption{pie}\n  \\label{fig:etiqueta}\n\\end{figure}";
+    assert_eq!(text(&d), expected);
+    let at = expected.find("archivo").unwrap();
+    assert_eq!(d.selection, Selection::new(at, at + "archivo".len()));
+
+    // 撤销恢复触发词本身。
+    d.execute(Command::Undo, 10, 4);
+    assert_eq!(text(&d), "figure");
+
+    // 行首已有的缩进保留，后续行在它之上再加一级。
+    let mut d = doc("main.tex", "  fig", 5);
+    d.execute(Command::Indent, 10, 4);
+    assert_eq!(
+        text(&d),
+        "  \\begin{figure}[htbp]\n    \\centering\n    \\includegraphics[width=\\textwidth]{archivo}\n    \\caption{pie}\n    \\label{fig:etiqueta}\n  \\end{figure}"
+    );
+
+    let mut d = doc("main.tex", "equation", 8);
+    d.execute(Command::Indent, 10, 4);
+    assert_eq!(text(&d), "\\begin{equation}\n  contenido\n\\end{equation}");
+    let at = text(&d).find("contenido").unwrap();
+    assert_eq!(d.selection, Selection::new(at, at + "contenido".len()));
+}
+
+#[test]
+fn latex_tab_outside_line_start_keeps_indenting() {
+    // 行内正文中的单词按 Tab 只是缩进位，不展开片段。
+    let mut d = doc("main.tex", "el figure", 9);
+    d.execute(Command::Indent, 10, 4);
+    assert!(!text(&d).contains("\\begin"), "{}", text(&d));
+
+    // 触发词不是独立单词时也不展开。
+    let mut d = doc("main.tex", "xfigure", 7);
+    d.execute(Command::Indent, 10, 4);
+    assert!(!text(&d).contains("\\begin"), "{}", text(&d));
+
+    // 非 LaTeX 文档没有片段。
+    let mut d = doc("a.py", "figure", 6);
+    d.execute(Command::Indent, 10, 4);
+    assert_eq!(text(&d), "figure  ");
+}
+
 /// Liquid 与 Nunjucks 切换注释时使用模板自己的注释，注释掉的内容不会输出到页面。
 #[test]
 fn templates_comment_with_their_own_syntax() {
