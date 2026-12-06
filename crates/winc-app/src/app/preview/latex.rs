@@ -46,8 +46,8 @@ pub(crate) struct LatexBuilds {
     asked: Vec<ProjectRcFile>,
     sender: mpsc::Sender<Done>,
     receiver: mpsc::Receiver<Done>,
-    /// 上一次对齐时的（文档、PDF 的序号、左侧的滚动位置）。
-    synced: Option<(DocumentId, u64, u64)>,
+    /// 上一次对齐时的（文档、左侧的滚动位置）；不含编译序号，重新编译不夺走预览的位置。
+    synced: Option<(DocumentId, u64)>,
     /// 右上角编译状态的宽度（逻辑像素）；没有显示时为 `None`。
     status_width: Option<f32>,
     /// 编译状态换了文字后宽度的过渡：（起始宽度、目标宽度、时钟）。
@@ -216,6 +216,14 @@ impl App {
         let folder = self.editor.root().map(Path::to_path_buf);
         let cache = self.latex_cache();
         let proxy = self.link.proxy.clone();
+        // 上次编译失败过时先清掉 latexmk 的数据库，否则它拒绝重跑；
+        // 成功过则保留数据库，增量编译只重跑变了的规则。
+        let fresh = self
+            .preview
+            .latex
+            .builds
+            .get(&id)
+            .is_some_and(|build| build.failure.is_some() || !build.problems.is_empty());
         let latex = &mut self.preview.latex;
         latex.serial += 1;
         let serial = latex.serial;
@@ -267,6 +275,7 @@ impl App {
                     (&path, &text),
                     (folder.as_deref(), &cache),
                     &approved,
+                    fresh,
                     &cancel,
                     progress,
                 )
@@ -663,7 +672,7 @@ impl App {
 
     /// 分栏时让 PDF 对齐左侧顶端那一行；每次绘制前调用。
     pub(crate) fn sync_latex_pdf(&mut self) {
-        let Some((id, _, serial)) = self.latex_pdf() else {
+        let Some((id, ..)) = self.latex_pdf() else {
             return;
         };
         let Some(doc) = self.editor.active() else {
@@ -672,7 +681,9 @@ impl App {
         if doc.preview_mode() != PreviewMode::Split {
             return;
         }
-        let key = (id, serial, doc.scroll_line.to_bits());
+        // 键里不含编译序号：重新编译后不按左侧顶端行重新对齐，预览停在原来的页面上；
+        // 左侧滚动位置变了才重新对齐。
+        let key = (id, doc.scroll_line.to_bits());
         if self.preview.latex.synced == Some(key) {
             return;
         }
@@ -770,6 +781,7 @@ fn compile(
     (path, text): (&Path, &str),
     (folder, cache): (Option<&Path>, &Path),
     approved: &[(PathBuf, String)],
+    fresh: bool,
     cancel: &Cancel,
     progress: impl Fn(Progress) + Send + Sync + 'static,
 ) -> Option<(Job, Compiled, Option<ProjectRcFile>)> {
@@ -802,7 +814,8 @@ fn compile(
         text,
         run: run(text),
     });
-    let job = latex::job(tool, &root, latex::engine_of(&root_text), &out, project);
+    let mut job = latex::job(tool, &root, latex::engine_of(&root_text), &out, project);
+    job.fresh = fresh;
     let compiled = latex::compile(shell, &job, cancel, progress)?;
     // 只有 `latexmk` 读取这个文件。
     let unread = matches!(tool, Toolchain::Latexmk(_)) && project.is_some_and(|rc| !rc.run);
