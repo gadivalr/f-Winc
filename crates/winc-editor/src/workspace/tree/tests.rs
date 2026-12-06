@@ -1038,7 +1038,7 @@ fn workspace_switches_between_name_and_modified_sort_orders_and_refreshes_on_wri
 }
 
 #[test]
-fn dot_names_and_pdfs_are_not_listed() {
+fn dot_names_are_hidden_but_pdfs_are_listed() {
     let root = crate::test_util::scratch("ws-hidden-names");
     fs::create_dir_all(root.join(".assets")).unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
@@ -1047,23 +1047,23 @@ fn dot_names_and_pdfs_are_not_listed() {
     fs::write(root.join("GUIDE.PDF"), "").unwrap();
     fs::write(root.join("readme.md"), "").unwrap();
 
-    // 以点开头的文件和目录、PDF 都不进文件树；其余照常，目录在前。
+    // 以点开头的文件和目录不进文件树；大小写不一的 PDF 照常列出，可打开预览。
     let names: Vec<String> = list_dir(&root)
         .unwrap()
         .into_iter()
         .map(|e| e.name)
         .collect();
-    assert_eq!(names, ["src", "readme.md"]);
+    assert_eq!(names, ["src", "GUIDE.PDF", "guide.pdf", "readme.md"]);
 
     let ws = Workspace::open(&root).unwrap();
     let names: Vec<&str> = ws.rows().iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["src", "readme.md"]);
+    assert_eq!(names, ["src", "GUIDE.PDF", "guide.pdf", "readme.md"]);
 
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn configured_excludes_and_fork_hidden_files_work_together() {
+fn configured_excludes_and_hidden_names_work_together() {
     let root = crate::test_util::scratch("ws-exclude-hidden");
     for dir in [".assets", "generated", "src"] {
         fs::create_dir_all(root.join(dir)).unwrap();
@@ -1075,7 +1075,7 @@ fn configured_excludes_and_fork_hidden_files_work_together() {
     assert!(winc_search::set_exclude(&root, Some(&patterns)).is_empty());
     let ws = Workspace::open(&root).unwrap();
     let visible: Vec<_> = ws.rows().iter().map(|entry| entry.name.as_str()).collect();
-    assert_eq!(visible, ["src", "readme.md"]);
+    assert_eq!(visible, ["src", "guide.PDF", "readme.md"]);
     winc_search::set_exclude(&root, None);
     let _ = fs::remove_dir_all(&root);
 }
