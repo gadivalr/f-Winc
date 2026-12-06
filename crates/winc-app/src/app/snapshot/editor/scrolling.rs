@@ -80,7 +80,7 @@ fn a_click_during_a_glide_lands_on_the_line_under_the_pointer() {
 /// Windows 与 macOS 的触控板系统已按速度缩放，不放大（倍数在那边是 1）。
 #[cfg(not(any(windows, target_os = "macos")))]
 #[test]
-fn a_touchpad_gesture_scrolls_twice_its_pixels() {
+fn a_touchpad_gesture_scrolls_two_and_a_half_times_its_pixels() {
     let (mut app, dir) = long_file("touchpad-scroll-factor");
     let text = app.layout.text;
     app.on_mouse_move(text.x + text.w / 2.0, text.y + text.h / 2.0);
@@ -99,7 +99,7 @@ fn a_touchpad_gesture_scrolls_twice_its_pixels() {
 
     assert!(direct > 0.0, "direct: {direct}");
     assert!(
-        (gesture - 2.0 * direct).abs() < 0.01,
+        (gesture - 2.5 * direct).abs() < 0.01,
         "gesture: {gesture}, direct: {direct}"
     );
     let _ = std::fs::remove_dir_all(&dir);

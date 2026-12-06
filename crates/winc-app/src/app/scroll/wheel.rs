@@ -24,7 +24,7 @@ const WHEEL_LINES: u32 = 3;
 /// 触控板滚动的放大倍数（逻辑像素）：直接按位移滚动时一次手势走不远，放大到常见应用的手势滚动量级
 /// （调参值）。只在 Linux 等按轴值报告的系统上使用；Windows 与 macOS 的触控板系统已按速度缩放。
 #[cfg(not(any(windows, target_os = "macos")))]
-const TOUCHPAD_SCROLL_FACTOR: f32 = 2.0;
+const TOUCHPAD_SCROLL_FACTOR: f32 = 2.5;
 #[cfg(any(windows, target_os = "macos"))]
 const TOUCHPAD_SCROLL_FACTOR: f32 = 1.0;
 
