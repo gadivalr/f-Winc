@@ -1038,7 +1038,7 @@ fn workspace_switches_between_name_and_modified_sort_orders_and_refreshes_on_wri
 }
 
 #[test]
-fn dot_names_are_hidden_but_pdfs_are_listed() {
+fn dot_names_and_generated_files_are_hidden_but_pdfs_are_listed() {
     let root = crate::test_util::scratch("ws-hidden-names");
     fs::create_dir_all(root.join(".assets")).unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
@@ -1046,8 +1046,25 @@ fn dot_names_are_hidden_but_pdfs_are_listed() {
     fs::write(root.join("guide.pdf"), "").unwrap();
     fs::write(root.join("GUIDE.PDF"), "").unwrap();
     fs::write(root.join("readme.md"), "").unwrap();
+    // 编译生成的临时文件不进文件树，只留能编辑的源文件。
+    for name in [
+        "main.aux",
+        "main.bbl",
+        "main.blg",
+        "main.fdb_latexmk",
+        "main.fls",
+        "main.lof",
+        "main.log",
+        "main.lot",
+        "main.out",
+        "main.toc",
+        "main.xdv",
+        "main.synctex.gz",
+    ] {
+        fs::write(root.join(name), "").unwrap();
+    }
 
-    // 以点开头的文件和目录不进文件树；大小写不一的 PDF 照常列出，可打开预览。
+    // 以点开头的文件和目录、生成文件不进文件树；大小写不一的 PDF 照常列出，可打开预览。
     let names: Vec<String> = list_dir(&root)
         .unwrap()
         .into_iter()
@@ -1068,7 +1085,7 @@ fn configured_excludes_and_hidden_names_work_together() {
     for dir in [".assets", "generated", "src"] {
         fs::create_dir_all(root.join(dir)).unwrap();
     }
-    for file in [".gitignore", "guide.PDF", "skip.tmp", "readme.md"] {
+    for file in [".gitignore", "guide.PDF", "main.log", "skip.tmp", "readme.md"] {
         fs::write(root.join(file), "").unwrap();
     }
     let patterns = ["generated/", "*.tmp"].map(str::to_owned);

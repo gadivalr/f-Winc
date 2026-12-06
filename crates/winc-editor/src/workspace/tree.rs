@@ -1205,8 +1205,44 @@ fn hidden_name(name: &str) -> bool {
     name.starts_with('.')
 }
 
-/// 读取目录的直接子项：跳过点文件及排除规则（[`winc_search::rules_for`]）匹配的条目，
-/// 目录在前，同类按名字自然排序（见 [`natural_cmp`]）。PDF 照常列出，以便打开其预览。
+/// 文件树里不显示的生成文件：编译工具写出的辅助文件（大小写不限），只留能编辑的源文件。
+fn hidden_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".synctex.gz") || lower.ends_with(".acn-min") {
+        return true;
+    }
+    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "acn" | "aux"
+            | "bbl"
+            | "blg"
+            | "dvi"
+            | "fdb_latexmk"
+            | "fls"
+            | "glo"
+            | "glg"
+            | "gls"
+            | "idx"
+            | "ilg"
+            | "ind"
+            | "ist"
+            | "lof"
+            | "log"
+            | "lot"
+            | "nlo"
+            | "nls"
+            | "out"
+            | "synctex"
+            | "toc"
+            | "xdv"
+    )
+}
+
+/// 读取目录的直接子项：跳过点文件、生成文件及排除规则（[`winc_search::rules_for`]）匹配的
+/// 条目，目录在前，同类按名字自然排序（见 [`natural_cmp`]）。PDF 照常列出，以便打开其预览。
 ///
 /// # Errors
 ///
@@ -1215,7 +1251,7 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
     list_dir_sorted(dir, TreeSortOrder::Name)
 }
 
-/// 读取目录的直接子项并按 `order` 排序：跳过点文件及排除的条目，目录始终在前。
+/// 读取目录的直接子项并按 `order` 排序：跳过点文件、生成文件及排除的条目，目录始终在前。
 ///
 /// `order` 为 [`TreeSortOrder::Modified`] 时批量查询各项的修改时间；无法读取修改时间的项仍保留，
 /// 排在有修改时间的同类项之后，并按名称自然排序。
@@ -1240,7 +1276,7 @@ pub fn list_dir_sorted(dir: &Path, order: TreeSortOrder) -> io::Result<Vec<DirEn
             } else {
                 entry.kind.is_dir()
             };
-            if rules.excludes_child(dir, &name, is_dir) {
+            if (!is_dir && hidden_file(&name)) || rules.excludes_child(dir, &name, is_dir) {
                 return None;
             }
             let kind = if is_dir {
