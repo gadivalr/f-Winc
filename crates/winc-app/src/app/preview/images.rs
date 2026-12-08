@@ -579,6 +579,7 @@ fn preview_key(kind: PreviewKind) -> &'static str {
         PreviewKind::Table => "table",
         PreviewKind::Latex => "latex",
         PreviewKind::Mermaid => "mermaid",
+        PreviewKind::Typst => "typst",
     }
 }
 

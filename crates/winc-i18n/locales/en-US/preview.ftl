@@ -160,6 +160,7 @@ pdf-export-font-default = Same as the preview
 pdf-export-editor-styles = Use the editor’s styles
 pdf-export-button = Export…
 latex-compiling = Compiling…
+typst-missing = Typst not found
 latex-progress-download = Compiling · downloading { $name }
 latex-progress-pass = Compiling · pass { $pass }
 latex-progress-page = Compiling · page { $page }

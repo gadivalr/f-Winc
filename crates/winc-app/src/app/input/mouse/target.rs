@@ -798,7 +798,14 @@ impl App {
         } else {
             self.pointer.modifiers.control_key()
         };
-        if command && self.preview.pdf.area.contains(x, y) && self.latex_pdf().is_some() {
+        if command
+            && self.preview.pdf.area.contains(x, y)
+            && self.latex_pdf().is_some()
+            && self
+                .editor
+                .active()
+                .is_some_and(|d| d.preview_kind() == Some(winc_editor::PreviewKind::Latex))
+        {
             return Target::LatexSource;
         }
         if self.preview.pdf.strip.contains(x, y) {

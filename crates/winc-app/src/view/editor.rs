@@ -243,11 +243,14 @@ fn draw_surface(app: &mut App, frame: &mut Frame<'_>) -> Option<usize> {
     let doc = &app.editor.documents[index];
     if doc
         .preview_kind()
-        .is_some_and(winc_editor::PreviewKind::typeset)
+        .is_some_and(|kind| kind.typeset() || kind == winc_editor::PreviewKind::Typst)
         && doc.preview_mode() == winc_editor::PreviewMode::Preview
     {
         let area = app.layout.editor;
-        if doc.preview_kind() == Some(winc_editor::PreviewKind::Latex) {
+        if matches!(
+            doc.preview_kind(),
+            Some(winc_editor::PreviewKind::Latex | winc_editor::PreviewKind::Typst)
+        ) {
             super::preview::latex::draw(app, frame, area);
         } else {
             super::preview::markdown::draw(app, frame, area);

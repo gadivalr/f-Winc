@@ -11,4 +11,5 @@ pub mod http;
 pub mod latex;
 pub mod remote_env;
 pub mod shell;
+pub mod typst;
 pub mod wsl;
