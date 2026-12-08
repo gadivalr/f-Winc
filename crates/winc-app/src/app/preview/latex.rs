@@ -29,9 +29,6 @@ const MENU_PROBLEMS: usize = 20;
 const PROBLEM_HIT: f32 = 7.0;
 /// 分栏对齐时基线往上让出的距离（bp）。
 const SYNC_LEAD: f32 = 12.0;
-/// Typst 实时编译的防抖：只把极快的连击合成一次，停笔 60 ms 即编译，预览基本跟手
-/// （Typst 一次编译很快，LaTeX 仍只在保存时编译）。编译途中又有改动时，编译一结束立刻再编译。
-const TYPST_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// 各文档的编译。
 pub(crate) struct LatexBuilds {
@@ -61,8 +58,6 @@ pub(crate) struct LatexBuilds {
     status_width: Option<f32>,
     /// 编译状态换了文字后宽度的过渡：（起始宽度、目标宽度、时钟）。
     pub(crate) status_motion: Option<(f32, f32, Clock)>,
-    /// Typst 实时编译时观察到的编辑：(文档、观察到的修订号、时刻)；修订号一直没变且停笔够久才编译。
-    typst_seen: Option<(DocumentId, u64, std::time::Instant)>,
 }
 
 impl Default for LatexBuilds {
@@ -83,7 +78,6 @@ impl Default for LatexBuilds {
             synced: None,
             status_width: None,
             status_motion: None,
-            typst_seen: None,
         }
     }
 }
@@ -205,35 +199,22 @@ impl App {
         if self.editor.active().map(|d| d.preview_mode()) == Some(PreviewMode::Source) {
             return;
         }
-        // Typst 实时编译：缓冲区修订号变了且停笔够久就编译一次，不必等保存（LaTeX 仍只在保存时）。
+        // Typst 实时编译：缓冲区修订号和上次编译开始时不同就立刻编译，不等保存
+        // （LaTeX 仍只在保存时）。编译途中又有改动时，编译一结束下一帧再编译。
         if self
             .editor
             .active()
             .is_some_and(|d| d.preview_kind() == Some(PreviewKind::Typst))
             && let Some(revision) = self.editor.active().map(|d| d.revision)
+            && self
+                .preview
+                .latex
+                .builds
+                .get(&id)
+                .is_some_and(|b| b.running.is_none() && b.built_revision != revision)
         {
-            let seen = self.preview.latex.typst_seen;
-            match seen {
-                Some((seen_id, seen_revision, at))
-                    if seen_id == id && seen_revision == revision =>
-                {
-                    let due = at.elapsed() >= TYPST_DEBOUNCE;
-                    let outdated = self
-                        .preview
-                        .latex
-                        .builds
-                        .get(&id)
-                        .is_some_and(|b| b.running.is_none() && b.built_revision != revision);
-                    if due && outdated {
-                        self.preview.latex.typst_seen = None;
-                        self.build_latex(id);
-                        return;
-                    }
-                }
-                _ => {
-                    self.preview.latex.typst_seen = Some((id, revision, std::time::Instant::now()));
-                }
-            }
+            self.build_latex(id);
+            return;
         }
         let build = self.preview.latex.builds.get(&id);
         if build.is_none_or(|b| b.stale && b.running.is_none()) {
@@ -315,8 +296,14 @@ impl App {
         };
         winc_editor::background::spawn(move || {
             let text = rope.to_string();
-            let tool = tool.map_or_else(|| latex::find(&shell, setting.as_deref()), Ok);
             let typst = kind == Some(PreviewKind::Typst);
+            // Typst 不需要 TeX 程序：跳过找 TeX 那一步（第一次找要加载 shell 环境，
+            // 在这里纯属等待），结果里带个占位错误即可，收结果时 Typst 分支不看它。
+            let tool = if typst {
+                Err(Missing::NotInstalled)
+            } else {
+                tool.map_or_else(|| latex::find(&shell, setting.as_deref()), Ok)
+            };
             let mut built = Built {
                 doc: id,
                 serial,

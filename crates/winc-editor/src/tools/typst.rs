@@ -16,8 +16,27 @@ const COMPILE_LIMIT: Duration = Duration::from_secs(3600);
 /// 最多读出的错误条数，与 LaTeX 编译相同。
 const MAX_PROBLEMS: usize = 100;
 
-/// 在 `PATH` 里找 `typst` 程序；找不到时返回 `None`。
+/// 找 `typst` 程序：先看常见安装位置（pacman/cargo 等），找不到再在 `PATH` 里找。
+/// 常见位置命中时不必为了找程序去加载一遍用户 shell 的环境，第一次编译也不会等它。
 pub fn find(shell: &Shell) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        let mut candidates = vec![
+            PathBuf::from("/usr/bin/typst"),
+            PathBuf::from("/usr/local/bin/typst"),
+        ];
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            candidates.push(home.join(".local/bin/typst"));
+            candidates.push(home.join(".cargo/bin/typst"));
+        }
+        if let Some(found) = candidates
+            .into_iter()
+            .find(|path| winc_backend::fs::is_file(path))
+        {
+            return Some(found);
+        }
+    }
     shell.find("typst")
 }
 
