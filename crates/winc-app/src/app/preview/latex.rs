@@ -29,6 +29,8 @@ const MENU_PROBLEMS: usize = 20;
 const PROBLEM_HIT: f32 = 7.0;
 /// 分栏对齐时基线往上让出的距离（bp）。
 const SYNC_LEAD: f32 = 12.0;
+/// Typst 实时编译的防抖：停笔这么久后才编译一次（Typst 一次编译很快，LaTeX 仍只在保存时编译）。
+const TYPST_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(350);
 
 /// 各文档的编译。
 pub(crate) struct LatexBuilds {
@@ -58,6 +60,8 @@ pub(crate) struct LatexBuilds {
     status_width: Option<f32>,
     /// 编译状态换了文字后宽度的过渡：（起始宽度、目标宽度、时钟）。
     pub(crate) status_motion: Option<(f32, f32, Clock)>,
+    /// Typst 实时编译时观察到的编辑：(文档、观察到的修订号、时刻)；修订号一直没变且停笔够久才编译。
+    typst_seen: Option<(DocumentId, u64, std::time::Instant)>,
 }
 
 impl Default for LatexBuilds {
@@ -78,6 +82,7 @@ impl Default for LatexBuilds {
             synced: None,
             status_width: None,
             status_motion: None,
+            typst_seen: None,
         }
     }
 }
@@ -126,6 +131,8 @@ struct Build {
     failure: Option<String>,
     /// 最近一次编译没有运行的项目 `latexmkrc`。
     skipped_rc: Option<ProjectRcFile>,
+    /// 最近一次编译开始时的文档修订号；Typst 实时编译靠它判断缓冲区是否又有新改动。
+    built_revision: u64,
 }
 
 /// 项目中的一份 `latexmkrc`：所在的目录和内容。
@@ -197,6 +204,36 @@ impl App {
         if self.editor.active().map(|d| d.preview_mode()) == Some(PreviewMode::Source) {
             return;
         }
+        // Typst 实时编译：缓冲区修订号变了且停笔够久就编译一次，不必等保存（LaTeX 仍只在保存时）。
+        if self
+            .editor
+            .active()
+            .is_some_and(|d| d.preview_kind() == Some(PreviewKind::Typst))
+            && let Some(revision) = self.editor.active().map(|d| d.revision)
+        {
+            let seen = self.preview.latex.typst_seen;
+            match seen {
+                Some((seen_id, seen_revision, at))
+                    if seen_id == id && seen_revision == revision =>
+                {
+                    let due = at.elapsed() >= TYPST_DEBOUNCE;
+                    let outdated = self
+                        .preview
+                        .latex
+                        .builds
+                        .get(&id)
+                        .is_some_and(|b| b.running.is_none() && b.built_revision != revision);
+                    if due && outdated {
+                        self.preview.latex.typst_seen = None;
+                        self.build_latex(id);
+                        return;
+                    }
+                }
+                _ => {
+                    self.preview.latex.typst_seen = Some((id, revision, std::time::Instant::now()));
+                }
+            }
+        }
         let build = self.preview.latex.builds.get(&id);
         if build.is_none_or(|b| b.stale && b.running.is_none()) {
             self.build_latex(id);
@@ -229,6 +266,7 @@ impl App {
             return;
         };
         let kind = doc.preview_kind();
+        let revision = doc.revision;
         let shell = self.format.formatter.shell().clone();
         let setting = self.config.latex_path.clone();
         let folder = self.editor.root().map(Path::to_path_buf);
@@ -253,6 +291,7 @@ impl App {
         build.running = Some((serial, cancel.clone()));
         build.progress = None;
         build.stale = false;
+        build.built_revision = revision;
         let (tool, sender, generation) =
             (latex.tool.clone(), latex.sender.clone(), latex.generation);
         let approved = self.state.approved_commands().to_vec();
@@ -291,7 +330,7 @@ impl App {
             };
             if typst {
                 if let Some((job, compiled)) =
-                    compile_typst(&shell, &path, folder.as_deref(), &cache, &cancel)
+                    compile_typst(&shell, &path, &text, folder.as_deref(), &cache, &cancel)
                 {
                     (built.job, built.compiled) = (Some(job), Some(compiled));
                 } else {
@@ -821,12 +860,16 @@ static BUILDING: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::n
 fn compile_typst(
     shell: &winc_editor::shell::Shell,
     path: &Path,
+    text: &str,
     folder: Option<&Path>,
     cache: &Path,
     cancel: &Cancel,
 ) -> Option<(Job, Compiled)> {
     let program = winc_editor::typst::find(shell)?;
     let root = typst_root_of(path, folder);
+    // 只有编辑的就是主文件时才能用缓冲区文字实时编译；编辑的是被引用的章节时
+    // 编译磁盘上的主文件，章节的改动保存后才生效。
+    let text = (root == path).then_some(text);
     let stem = root
         .file_stem()
         .map_or_else(|| "main".to_owned(), |s| s.to_string_lossy().into_owned());
@@ -838,7 +881,7 @@ fn compile_typst(
             (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
         });
     let out = cache.join("typst").join(format!("{stem}-{hash:016x}"));
-    let compiled = winc_editor::typst::compile(shell, &program, &root, &out, cancel)?;
+    let compiled = winc_editor::typst::compile(shell, &program, &root, &out, cancel, text)?;
     let job = Job {
         root: root.clone(),
         program,

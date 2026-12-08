@@ -236,11 +236,11 @@ impl App {
             && !keys.shift_key()
             && !keys.alt_key();
         let zoomed = match self.target_at(self.pointer.mouse.0, self.pointer.mouse.1) {
-            // 按住主修饰键时，LaTeX 预览正文的目标是 LatexSource（单击跳到源码），
-            // 在它上面滚动同样是缩放 PDF，而不是被当作没有可缩放的目标。
-            Target::LatexSource if self.on_pdf_body() => Some(Zoomed::Pdf),
-            Target::Editor if self.on_pdf_body() => Some(Zoomed::Pdf),
+            Target::PdfThumb(_) | Target::PdfTool(_) | Target::Scrollbar(..) => None,
             Target::Picture => Some(Zoomed::Picture),
+            // PDF 正文上滚动即缩放 PDF：LaTeX 按住修饰键时目标是 LatexSource（单击跳源码），
+            // Typst 与独立 PDF 文件的目标是 Editor，处理方式相同。
+            _ if self.on_pdf_body() => Some(Zoomed::Pdf),
             Target::Editor | Target::Gutter => Some(Zoomed::Editor),
             Target::Terminal | Target::TerminalBlock(_) => Some(Zoomed::Terminal),
             _ => None,
