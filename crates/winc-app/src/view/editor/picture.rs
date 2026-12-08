@@ -43,7 +43,10 @@ fn draw_split_content(app: &mut App, frame: &mut Frame<'_>, divider_x: f32) {
     let active = app.split_divider_active();
     let line = if active { p.accent } else { p.border };
     frame.rect(Rect::new(divider_x, area.y, 1.0, area.h), line);
-    if kind == Some(winc_editor::PreviewKind::Latex) {
+    if matches!(
+        kind,
+        Some(winc_editor::PreviewKind::Latex | winc_editor::PreviewKind::Typst)
+    ) {
         crate::view::preview::latex::draw(app, frame, area);
         return;
     }

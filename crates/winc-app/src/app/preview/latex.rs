@@ -32,6 +32,8 @@ pub(crate) struct LatexBuilds {
     tool: Option<Toolchain>,
     /// 上一次找的时候是否没有找到。
     missing: bool,
+    /// 上一次编译 Typst 时是否没有找到 `typst` 程序。
+    typst_missing: bool,
     /// 设置的程序改过几次，旧设置下的结果不再记下。
     generation: u64,
     /// 正在为设置页找程序时，按第几次的设置找。
@@ -60,6 +62,7 @@ impl Default for LatexBuilds {
         LatexBuilds {
             tool: None,
             missing: false,
+            typst_missing: false,
             generation: 0,
             finding: None,
             settings_open: false,
@@ -142,16 +145,24 @@ struct Built {
     generation: u64,
     job: Option<Job>,
     compiled: Option<Compiled>,
+    /// 这次是 Typst 编译；Typst 没有 SyncTeX，`tool` 是顺带带回的 TeX 程序状态，不代表 Typst。
+    typst: bool,
+    /// Typst 编译时是否找到了 `typst` 程序。
+    typst_found: bool,
     synctex: Option<Synctex>,
     /// 这次编译没有运行的项目 `latexmkrc`：用户还没有同意过。
     unread_rc: Option<ProjectRcFile>,
 }
 
 impl App {
-    /// 返回当前标签里能编译成 PDF 的 LaTeX 文档和它的路径。
+    /// 返回当前标签里能编译成 PDF 的 LaTeX 或 Typst 文档和它的路径。
     fn latex_doc(&self) -> Option<(DocumentId, PathBuf)> {
         let doc = self.editor.active()?;
-        if doc.preview_kind() != Some(PreviewKind::Latex) || !winc_preview::pdf::supported() {
+        if !matches!(
+            doc.preview_kind(),
+            Some(PreviewKind::Latex | PreviewKind::Typst)
+        ) || !winc_preview::pdf::supported()
+        {
             return None;
         }
         let path = doc.path.clone().filter(|p| latex::compiles_here(p))?;
@@ -161,8 +172,10 @@ impl App {
     /// 当前标签显示编译出的 PDF 时，返回文档、PDF 的路径和序号。
     pub(crate) fn latex_pdf(&self) -> Option<(DocumentId, PathBuf, u64)> {
         let doc = self.editor.active()?;
-        let shown = doc.preview_kind() == Some(PreviewKind::Latex)
-            && doc.preview_mode() != PreviewMode::Source;
+        let shown = matches!(
+            doc.preview_kind(),
+            Some(PreviewKind::Latex | PreviewKind::Typst)
+        ) && doc.preview_mode() != PreviewMode::Source;
         let (path, serial) = self.preview.latex.builds.get(&doc.id)?.pdf.clone()?;
         shown.then_some((doc.id, path, serial))
     }
@@ -186,10 +199,10 @@ impl App {
         }
     }
 
-    /// 文档 `id` 保存后，`.tex` 文件的预览重新编译。
+    /// 文档 `id` 保存后，`.tex` 或 `.typ` 文件的预览重新编译。
     pub(in crate::app) fn latex_saved(&mut self, id: DocumentId) {
         let tex = self.editor.document(id).and_then(|d| d.preview_kind());
-        if tex != Some(PreviewKind::Latex) {
+        if !matches!(tex, Some(PreviewKind::Latex | PreviewKind::Typst)) {
             return;
         }
         for build in self.preview.latex.builds.values_mut() {
@@ -211,6 +224,7 @@ impl App {
         let (Some(path), Some(rope)) = (doc.path.clone(), doc.text().rope().cloned()) else {
             return;
         };
+        let kind = doc.preview_kind();
         let shell = self.format.formatter.shell().clone();
         let setting = self.config.latex_path.clone();
         let folder = self.editor.root().map(Path::to_path_buf);
@@ -258,6 +272,7 @@ impl App {
         winc_editor::background::spawn(move || {
             let text = rope.to_string();
             let tool = tool.map_or_else(|| latex::find(&shell, setting.as_deref()), Ok);
+            let typst = kind == Some(PreviewKind::Typst);
             let mut built = Built {
                 doc: id,
                 serial,
@@ -265,10 +280,20 @@ impl App {
                 generation,
                 job: None,
                 compiled: None,
+                typst,
+                typst_found: true,
                 synctex: None,
                 unread_rc: None,
             };
-            if let Ok(tool) = &tool
+            if typst {
+                if let Some((job, compiled)) =
+                    compile_typst(&shell, &path, folder.as_deref(), &cache, &cancel)
+                {
+                    (built.job, built.compiled) = (Some(job), Some(compiled));
+                } else {
+                    built.typst_found = false;
+                }
+            } else if let Ok(tool) = &tool
                 && let Some((job, compiled, unread_rc)) = compile(
                     &shell,
                     tool,
@@ -379,9 +404,13 @@ impl App {
                 Done::Built(built) => *built,
             };
             if built.generation == latex.generation {
-                latex.missing = built.tool.is_err();
-                if let Ok(tool) = &built.tool {
-                    latex.tool = Some(tool.clone());
+                if built.typst {
+                    latex.typst_missing = !built.typst_found;
+                } else {
+                    latex.missing = built.tool.is_err();
+                    if let Ok(tool) = &built.tool {
+                        latex.tool = Some(tool.clone());
+                    }
                 }
             }
             let Some(build) = latex.builds.get_mut(&built.doc) else {
@@ -459,6 +488,14 @@ impl App {
             };
             return Some((label, false));
         }
+        if self
+            .editor
+            .active()
+            .is_some_and(|d| d.preview_kind() == Some(PreviewKind::Typst))
+            && self.preview.latex.typst_missing
+        {
+            return Some((t!("typst-missing").to_owned(), true));
+        }
         match (build.problems.len(), &build.failure) {
             (0, None) => {
                 (build.skipped_rc.as_ref()).map(|_| (t!("latex-rc-skipped").to_owned(), false))
@@ -504,8 +541,17 @@ impl App {
         };
         let shown = self.editor.active().map(|d| d.preview_mode()) != Some(PreviewMode::Source);
         let latex = &self.preview.latex;
+        let missing = if self
+            .editor
+            .active()
+            .is_some_and(|d| d.preview_kind() == Some(PreviewKind::Typst))
+        {
+            latex.typst_missing
+        } else {
+            latex.missing
+        };
         shown
-            && !latex.missing
+            && !missing
             && latex
                 .builds
                 .get(&id)
@@ -766,6 +812,85 @@ impl App {
 
 /// 各个产物目录的锁，同一目录的编译依次进行。
 static BUILDING: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
+
+/// 编译 Typst 文档：找 `typst` 程序、定主文件并在缓存目录里编译一次；没有程序或被取消时为 `None`。
+fn compile_typst(
+    shell: &winc_editor::shell::Shell,
+    path: &Path,
+    folder: Option<&Path>,
+    cache: &Path,
+    cancel: &Cancel,
+) -> Option<(Job, Compiled)> {
+    let program = winc_editor::typst::find(shell)?;
+    let root = typst_root_of(path, folder);
+    let stem = root
+        .file_stem()
+        .map_or_else(|| "main".to_owned(), |s| s.to_string_lossy().into_owned());
+    // 与 LaTeX 相同的 FNV-1a 哈希命名，只是放在 `typst` 子目录下。
+    let hash = root
+        .to_string_lossy()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+    let out = cache.join("typst").join(format!("{stem}-{hash:016x}"));
+    let compiled = winc_editor::typst::compile(shell, &program, &root, &out, cancel)?;
+    let job = Job {
+        root: root.clone(),
+        program,
+        args: Vec::new(),
+        dir: root.parent().unwrap_or(Path::new("")).to_path_buf(),
+        pdf: out.join(format!("{stem}.pdf")),
+        synctex: out.join(format!("{stem}.synctex.gz")),
+        log: out.join(format!("{stem}.log")),
+        fresh: false,
+    };
+    Some((job, compiled))
+}
+
+/// 返回编译 `file` 时的主文件：`file` 自己，或同一目录与项目根目录中引用了它的 `.typ` 文件。
+/// 只跟一层引用：章节文件被主文件 `#include` 时编译主文件，引用链更深时仍编译自己。
+fn typst_root_of(file: &Path, folder: Option<&Path>) -> PathBuf {
+    let Some(name) = file.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        return file.to_path_buf();
+    };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in [file.parent(), folder] {
+        if let Some(dir) = dir.filter(|d| !d.as_os_str().is_empty())
+            && !dirs.iter().any(|d| d == dir)
+        {
+            dirs.push(dir.to_path_buf());
+        }
+    }
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut candidates: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p != file
+                    && p.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("typ"))
+            })
+            .collect();
+        candidates.sort();
+        for candidate in candidates {
+            let Ok(text) = std::fs::read_to_string(&candidate) else {
+                continue;
+            };
+            // 取出文本里所有的双引号字符串，任一指向本文件即认定它引用了本文件。
+            let mut quoted = text.split('"').skip(1).step_by(2);
+            if quoted.any(|arg| {
+                arg == name || dir.join(arg) == file || arg.ends_with(&format!("/{name}"))
+            }) {
+                return candidate;
+            }
+        }
+    }
+    file.to_path_buf()
+}
 
 /// 找主文件并编译；找不到主文件或被取消时为 `None`。
 #[allow(

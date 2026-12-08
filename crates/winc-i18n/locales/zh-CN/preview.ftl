@@ -159,6 +159,7 @@ pdf-export-font-default = Same as the preview
 pdf-export-editor-styles = Use the editor’s styles
 pdf-export-button = 导出…
 latex-compiling = 正在编译…
+typst-missing = 没有找到 Typst
 latex-progress-download = 正在编译 · 下载宏包 { $name }
 latex-progress-pass = 正在编译 · 第 { $pass } 遍
 latex-progress-page = 正在编译 · 排到第 { $page } 页

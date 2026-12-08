@@ -252,7 +252,12 @@ impl App {
             target => target,
         };
         // LaTeX 预览上双击：跳到对应的源码行（与 Ctrl+单击相同，但不用按修饰键）。
+        // Typst 没有 SyncTeX，这里的跳转只对 LaTeX 有效。
         if self.latex_pdf().is_some()
+            && self
+                .editor
+                .active()
+                .is_some_and(|d| d.preview_kind() == Some(winc_editor::PreviewKind::Latex))
             && self.preview.pdf.area.contains(x, y)
             && !matches!(
                 target,

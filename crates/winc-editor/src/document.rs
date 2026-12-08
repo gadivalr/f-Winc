@@ -189,15 +189,18 @@ pub enum PreviewKind {
     Table,
     /// LaTeX：预览只读。
     Latex,
+    /// Typst：编译成 PDF 后预览，预览只读。
+    Typst,
 }
 
 impl PreviewKind {
     /// 全部种类。
-    pub const ALL: [PreviewKind; 4] = [
+    pub const ALL: [PreviewKind; 5] = [
         PreviewKind::Svg,
         PreviewKind::Markdown,
         PreviewKind::Table,
         PreviewKind::Latex,
+        PreviewKind::Typst,
     ];
 
     /// 是否按 Markdown 预览排版（Markdown，以及转换成 Markdown 的 LaTeX）。
@@ -212,6 +215,7 @@ impl PreviewKind {
             "markdown" => Some(PreviewKind::Markdown),
             "csv" | "tsv" => Some(PreviewKind::Table),
             "latex" => Some(PreviewKind::Latex),
+            "typst" => Some(PreviewKind::Typst),
             _ => None,
         }
     }
