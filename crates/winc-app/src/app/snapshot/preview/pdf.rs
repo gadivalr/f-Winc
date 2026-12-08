@@ -146,10 +146,18 @@ fn a_previewed_pdf_can_be_rewritten_by_other_programs() {
         pages.as_ref().unwrap().len()
     };
     assert_eq!(count(&app), 3);
+    app.preview.pdf.scroll = 300.0;
+    paint(&mut app);
+    let scroll = app.preview.pdf.scroll;
+    assert!(scroll > 0.0);
 
     // 渲染线程仍持有文档时改写文件。
     std::fs::write(&path, sample_pdf(5)).unwrap();
     app.check_disk();
+    // 新版还没打开完的那一帧：旧页大小和滚动位置先留着显示，不跳到空白处。
+    paint(&mut app);
+    assert!(app.preview.pdf.pages.is_some());
+    assert_eq!(app.preview.pdf.scroll, scroll);
     for _ in 0..3 {
         paint(&mut app);
         app.wait_for_pdf();

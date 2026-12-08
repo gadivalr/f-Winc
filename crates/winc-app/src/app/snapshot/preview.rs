@@ -573,6 +573,7 @@ fn each_kind_of_file_keeps_its_own_preview_mode() {
             PreviewMode::Preview,
             PreviewMode::Source,
             PreviewMode::Source,
+            PreviewMode::Source,
             PreviewMode::Source
         ]
     );

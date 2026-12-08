@@ -216,6 +216,9 @@ pub(crate) struct PdfPreview {
     /// 渲染失败的（页号，位图宽度）和原因：在页面上显示原因，不再重复请求；位图宽度改变（窗口
     /// 缩放）或重新打开文档时重试。
     pub failed: HashMap<(usize, u32), String>,
+    /// 同一文档重新打开期间还留着上一版位图的页：先显示旧图，新的渲染结果到了再替换，
+    /// 等待期间不跳到空白、也不动滚动位置。刚到达的页从这里删掉。
+    stale: HashSet<usize>,
     /// 滚动位置（逻辑像素，内容顶部到视口顶部的距离）。
     pub scroll: f32,
     /// 上一帧排出的内容总高度（逻辑像素），滚动时按它限制范围。
@@ -263,6 +266,7 @@ impl Default for PdfPreview {
             outline: None,
             rendered: HashMap::new(),
             failed: HashMap::new(),
+            stale: HashSet::new(),
             scroll: 0.0,
             area: Rect::default(),
             page: None,
@@ -311,6 +315,7 @@ impl PdfPreview {
         self.outline = None;
         self.rendered.clear();
         self.failed.clear();
+        self.stale.clear();
         self.scroll = 0.0;
         self.height = 0.0;
         self.scroll_x = 0.0;
@@ -428,18 +433,36 @@ impl App {
         }
         // 同一文档的版本改变（磁盘上的文件被修改）时保留滚动位置；换文档时回到该文件上次的
         // 阅读位置，本次运行中没有预览过的文件取上次记下的位置。
-        let scroll = (pdf.doc.map(|(d, _)| d) == Some(id)).then_some(pdf.scroll);
+        let same_doc = pdf.doc.map(|(d, _)| d) == Some(id);
+        let scroll = same_doc.then_some(pdf.scroll);
         let saved = match scroll {
             Some(_) => None,
             None => (pdf.places.get(&path).copied()).or_else(|| self.saved_pdf_place(&path)),
         };
         let pdf = &mut self.preview.pdf;
-        pdf.reset();
-        pdf.scroll = scroll.unwrap_or(0.0);
-        pdf.restore = saved;
-        pdf.path = Some(path.clone());
-        pdf.doc = Some((id, revision));
-        if scroll.is_none() {
+        if same_doc {
+            // 同一文档换了版本（重新编译）：上一版的页大小和位图先留着显示，滚动位置不动，
+            // 新的打开结果到了再换页大小，渲染好的新位图逐页替换旧图。不出现空白帧，位置不跳。
+            pdf.generation += 1;
+            pdf.doc = Some((id, revision));
+            pdf.restore = None;
+            pdf.stale = pdf
+                .rendered
+                .keys()
+                .chain(pdf.thumbs.keys())
+                .copied()
+                .collect();
+            pdf.requested.clear();
+            pdf.failed.clear();
+            if let Ok(mut wanted) = pdf.wanted.lock() {
+                wanted.clear();
+            }
+        } else {
+            pdf.reset();
+            pdf.scroll = scroll.unwrap_or(0.0);
+            pdf.restore = saved;
+            pdf.path = Some(path.clone());
+            pdf.doc = Some((id, revision));
             self.reveal_pdf_tools();
         }
         let pdf = &mut self.preview.pdf;
@@ -557,6 +580,7 @@ impl App {
                     pdf.requested.remove(&(page, width));
                     match pixels {
                         Ok(pixels) => {
+                            pdf.stale.remove(&page);
                             pdf.failed.remove(&(page, width));
                             let cache = if thumb {
                                 &mut pdf.thumbs
@@ -610,7 +634,9 @@ impl App {
         for (&(page, width, height), thumb) in all {
             let key = (page, width);
             let cache = if thumb { &pdf.thumbs } else { &pdf.rendered };
-            let ready = cache.get(&page).is_some_and(|p| p.width == width);
+            // 上一版的旧图还显示着时不算就绪：照常向新线程请求这一页，新的到了再替换。
+            let ready =
+                !pdf.stale.contains(&page) && cache.get(&page).is_some_and(|p| p.width == width);
             // 失败过的页不再请求，否则每一帧都会重新渲染。
             if ready || pdf.requested.contains(&key) || pdf.failed.contains_key(&key) {
                 continue;
