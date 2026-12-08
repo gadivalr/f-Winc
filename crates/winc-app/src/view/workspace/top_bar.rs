@@ -38,7 +38,7 @@ pub(in crate::view) fn draw_content_edge(app: &App, frame: &mut Frame<'_>) {
     // 首个标签贴边时半径为零，保留标签左侧到正文的连续直线。
     let radius = gap
         .map_or(RADIUS_ISLAND, |gap| {
-            (gap.x - area.x).max(0.0).min(RADIUS_ISLAND)
+            (gap.x - area.x).clamp(0.0, RADIUS_ISLAND)
         })
         .min(area.w / 2.0)
         .min(area.h / 2.0);

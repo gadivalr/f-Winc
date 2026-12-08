@@ -774,6 +774,7 @@ static BUILDING: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::n
 /// 找主文件并编译；找不到主文件或被取消时为 `None`。
 #[allow(
     clippy::disallowed_methods,
+    clippy::too_many_arguments,
     reason = "编译只在本机进行，见 `latex::compiles_here`"
 )]
 ///

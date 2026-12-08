@@ -15,6 +15,7 @@ fn endpoint(protocol: AiProtocol) -> Endpoint {
 }
 
 #[test]
+#[allow(clippy::field_reassign_with_default)]
 fn the_endpoint_falls_back_to_the_official_address_and_needs_a_model() {
     let mut config = Config::default();
     assert_eq!(Endpoint::from_config(&config), None);

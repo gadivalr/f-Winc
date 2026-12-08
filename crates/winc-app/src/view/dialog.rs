@@ -532,21 +532,21 @@ fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) 
         );
     }
     // Miniaturas de página de vista previa del PDF (solo Linux), se muestran al abrir el diálogo de exportación.
-    if let Some(thumb_rect) = layout.pdf_thumbnails {
-        if let Some(previews) = &app.pdf_page_previews {
-            let thumb_w = 80.0;
-            let thumb_h = 107.0;
-            let gap = 10.0;
-            let y = thumb_rect.y + (thumb_rect.h - thumb_h) / 2.0;
-            let mut x = thumb_rect.x;
-            for px in previews.iter() {
-                if x + thumb_w > thumb_rect.right() {
-                    break;
-                }
-                let thumb = Rect::new(x, y, thumb_w, thumb_h);
-                frame.pixels_scaled(thumb, px.width, px.height, &px.rgba, card);
-                x += thumb_w + gap;
+    if let Some(thumb_rect) = layout.pdf_thumbnails
+        && let Some(previews) = &app.pdf_page_previews
+    {
+        let thumb_w = 80.0;
+        let thumb_h = 107.0;
+        let gap = 10.0;
+        let y = thumb_rect.y + (thumb_rect.h - thumb_h) / 2.0;
+        let mut x = thumb_rect.x;
+        for px in previews.iter() {
+            if x + thumb_w > thumb_rect.right() {
+                break;
             }
+            let thumb = Rect::new(x, y, thumb_w, thumb_h);
+            frame.pixels_scaled(thumb, px.width, px.height, &px.rgba, card);
+            x += thumb_w + gap;
         }
     }
     draw_action(

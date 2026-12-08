@@ -236,6 +236,7 @@ pub(super) fn plan_list_item_insert(
                 String::with_capacity(edit_end - edit_start + new_line.len() + sep.len());
             text.push_str(&new_line);
             text.push_str(&sep);
+            #[allow(clippy::needless_range_loop)]
             for i in slot..count {
                 let chunk = source.get(list.ranges[i].clone())?;
                 let b = body_end(chunk);

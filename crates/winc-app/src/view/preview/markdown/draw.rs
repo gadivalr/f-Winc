@@ -34,6 +34,7 @@ pub(crate) fn rule(frame: &mut Frame<'_>, rect: Rect, color: Color, clip: Rect) 
 /// 画一个字形：`path` 是字体文件，`gid` 是字形编号，画在 (`x`, `baseline`)，大小 `size`。
 ///
 /// 字形读不出来时不画（公式里的其余部分照常）。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn glyph(
     frame: &mut Frame<'_>,
     path: &Path,

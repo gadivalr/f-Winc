@@ -371,19 +371,26 @@ mod tests {
             cpui_render::FontKind::Math
         );
 
-        let mut config = Config::default();
-        config.markdown_math_font = Some("Excalifont".to_owned());
+        let config = winc_config::Config {
+            markdown_math_font: Some("Excalifont".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(math_font_kind(&config), MATH_FONT);
 
-        config.markdown_math_font = Some(" , ".to_owned());
+        let config = winc_config::Config {
+            markdown_math_font: Some(" , ".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(math_font_kind(&config), cpui_render::FontKind::Math);
     }
 
     #[test]
     fn configured_markdown_fonts_keep_separate_stacks() {
-        let mut config = Config::default();
-        config.markdown_font = Some("Patrick Hand".to_owned());
-        config.markdown_math_font = Some("Excalifont".to_owned());
+        let config = winc_config::Config {
+            markdown_font: Some("Patrick Hand".to_owned()),
+            markdown_math_font: Some("Excalifont".to_owned()),
+            ..Default::default()
+        };
 
         let fonts = font_set(&config);
 

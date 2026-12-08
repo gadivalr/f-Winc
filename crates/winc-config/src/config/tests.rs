@@ -20,14 +20,17 @@ fn whitespace_modes_round_trip() {
 fn auto_pair_switches_round_trip_independently() {
     for pair in AutoPair::ALL {
         for enabled in [false, true] {
-            let mut config = Config::default();
-            config.auto_pairs.set(pair, Some(enabled));
+            let mut auto_pairs = AutoPairs::default();
+            auto_pairs.set(pair, Some(enabled));
+            let config = Config {
+                auto_pairs,
+                ..Default::default()
+            };
             assert!(config.is_set(pair.key()));
             assert_eq!(Config::parse(&config.to_json()), (config.clone(), vec![]));
             for other in AutoPair::ALL {
                 assert_eq!(config.auto_pairs.enabled(other), other != pair || enabled);
             }
-            config.unset(pair.key());
             assert_eq!(config, Config::default());
         }
     }
