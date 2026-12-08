@@ -40,6 +40,7 @@ impl Action {
             SaveWithoutFormatting => "Save Without Formatting",
             SaveAs => "Save As",
             SaveAll => "Save All",
+            ExportPdf => "Export as PDF",
             CloseTab => "Close Editor",
             CloseOtherTabs => "Close Other Editors",
             CloseAllTabs => "Close All Editors",

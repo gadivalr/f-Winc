@@ -195,6 +195,8 @@ pub struct Config {
     pub split_preview_position: Option<SplitPosition>,
     /// Markdown 预览正文的字体，写法同 [`Config::editor_font`]；未设置时与界面字体相同。
     pub markdown_font: Option<String>,
+    /// Markdown 公式的字体，写法同 [`Config::editor_font`]；未设置时使用系统数学字体。
+    pub markdown_math_font: Option<String>,
     /// Markdown 预览正文的字号（点）；未设置时随编辑区字号按比例变化。
     ///
     /// 可用范围见 [`Config::EDITOR_SIZE_RANGE`]。
@@ -210,6 +212,26 @@ pub struct Config {
     pub markdown_outline: Option<bool>,
     /// Markdown 预览是否允许拖动块和列表项调整顺序，默认为否。
     pub markdown_drag: Option<bool>,
+    /// 导出 PDF 时正文的字体；未设置时用 Markdown 预览的字体。
+    pub pdf_font: Option<String>,
+    /// 导出 PDF 时公式的字体；未设置时用 Markdown 预览的公式字体。
+    pub pdf_math_font: Option<String>,
+    /// 导出 PDF 时是否用编辑区的配色，默认为是；不用时是白底黑字的经典样式。
+    pub pdf_editor_styles: Option<bool>,
+    /// 导出 PDF 时正文的字号（点）；未设置时用 Markdown 预览的字号。
+    pub pdf_font_size: Option<f32>,
+    /// 导出 PDF 的纸张大小。
+    pub pdf_page_size: Option<PdfPageSize>,
+    /// 导出 PDF 的上边距（毫米）。
+    pub pdf_margin_top: Option<f32>,
+    /// 导出 PDF 的下边距（毫米）。
+    pub pdf_margin_bottom: Option<f32>,
+    /// 导出 PDF 的左边距（毫米）。
+    pub pdf_margin_left: Option<f32>,
+    /// 导出 PDF 的右边距（毫米）。
+    pub pdf_margin_right: Option<f32>,
+    /// 导出 PDF 时页脚页码的位置；未设置时不显示页码。
+    pub pdf_page_number: Option<PdfPageNumber>,
     /// Markdown 文件的源代码是否也使用写作快捷键（标题、列表、链接等），默认为是；可编辑的
     /// 预览总是使用。
     pub markdown_shortcuts: Option<bool>,
@@ -924,6 +946,95 @@ impl SplitPosition {
         matches!(self, Self::Left | Self::Top)
     }
 }
+/// 导出 PDF 的纸张大小。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PdfPageSize {
+    /// A4（210 × 297 毫米）。
+    #[default]
+    A4,
+    /// 美国信纸（8,5 × 11 英寸）。
+    Letter,
+    /// 美国法律纸（8,5 × 14 英寸）。
+    Legal,
+    /// A5（148 × 210 毫米）。
+    A5,
+}
+
+impl PdfPageSize {
+    /// 全部选项，顺序与设置和导出对话框中菜单的顺序一致。
+    pub const ALL: [PdfPageSize; 4] = [
+        PdfPageSize::A4,
+        PdfPageSize::Letter,
+        PdfPageSize::Legal,
+        PdfPageSize::A5,
+    ];
+
+    /// 配置文件中的写法。
+    pub fn value(self) -> &'static str {
+        match self {
+            PdfPageSize::A4 => "a4",
+            PdfPageSize::Letter => "letter",
+            PdfPageSize::Legal => "legal",
+            PdfPageSize::A5 => "a5",
+        }
+    }
+
+    /// 按配置文件中的写法读取；不认识时返回 `None`。
+    pub fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "a4" => Some(PdfPageSize::A4),
+            "letter" => Some(PdfPageSize::Letter),
+            "legal" => Some(PdfPageSize::Legal),
+            "a5" => Some(PdfPageSize::A5),
+            _ => None,
+        }
+    }
+}
+
+/// 导出 PDF 时页脚页码的位置。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PdfPageNumber {
+    /// 不显示页码。
+    #[default]
+    Off,
+    /// 居中。
+    Center,
+    /// 右对齐。
+    Right,
+    /// 左对齐。
+    Left,
+}
+
+impl PdfPageNumber {
+    /// 全部选项，顺序与导出对话框中菜单的顺序一致。
+    pub const ALL: [PdfPageNumber; 4] = [
+        PdfPageNumber::Off,
+        PdfPageNumber::Center,
+        PdfPageNumber::Right,
+        PdfPageNumber::Left,
+    ];
+
+    /// 配置文件中的写法。
+    pub fn value(self) -> &'static str {
+        match self {
+            PdfPageNumber::Off => "off",
+            PdfPageNumber::Center => "center",
+            PdfPageNumber::Right => "right",
+            PdfPageNumber::Left => "left",
+        }
+    }
+
+    /// 按配置文件中的写法读取；不认识时返回 `None`。
+    pub fn from_value(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(PdfPageNumber::Off),
+            "center" => Some(PdfPageNumber::Center),
+            "right" => Some(PdfPageNumber::Right),
+            "left" => Some(PdfPageNumber::Left),
+            _ => None,
+        }
+    }
+}
 
 /// 背景图在窗口中的显示方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -965,6 +1076,12 @@ impl Config {
     ///
     /// 超出范围的值在读入时忽略并报告；上下限取自调参。
     pub const EDITOR_SIZE_RANGE: std::ops::RangeInclusive<f32> = 8.0..=32.0;
+    /// 导出 PDF 的正文字号（点）的合法范围。
+    pub const PDF_FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 6.0..=24.0;
+    /// 导出 PDF 的四边留白的合法范围（毫米）。上限为 A5 短边的一半，再大便没有正文的位置。
+    pub const PDF_MARGIN_RANGE: std::ops::RangeInclusive<f32> = 0.0..=60.0;
+    /// 导出 PDF 时默认的留白（毫米）：约 17 毫米，常见打印机的窄边距。
+    pub const PDF_DEFAULT_MARGIN_MM: f32 = 17.0;
     /// 编辑区行高与字号之比的合法范围。
     ///
     /// 下限 1.2：汉字字形接近占满字身，1 倍时上下两行的汉字相接（macOS 上 12 号字实测），1.2 倍时

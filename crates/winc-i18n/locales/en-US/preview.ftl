@@ -70,6 +70,13 @@ preview-markdown-drop-restructures = Can’t move here: this would change the do
 preview-markdown-insert-above = Insert Block Above
 preview-markdown-insert-below = Insert Block Below
 
+## Math formula errors
+
+preview-math-dimension-invalid = Invalid row spacing “{ $raw }”: { $reason } (position { $position })
+preview-math-dimension-number = invalid number
+preview-math-dimension-unit-missing = missing unit
+preview-math-dimension-unit-unknown = unknown unit “{ $unit }”
+
 ## Markdown table toolbar
 
 preview-table-insert-row = Insert Row
@@ -117,6 +124,7 @@ preview-epub-chapter-damaged = Can’t read “{ $name }”: the file is damaged
 ## PDF preview
 
 preview-pdf-unsupported = PDF preview isn’t supported on this system
+preview-pdf-linux-missing-library = PDF preview requires the Poppler GLib and Cairo system libraries. Install them with your package manager, then retry.
 preview-pdf-invalid = Not a valid PDF file
 preview-pdf-zoom = PDF zoom { $zoom }%
 preview-pdf-page = Page { $page } of { $total }
@@ -127,6 +135,30 @@ preview-pdf-too-large = The file is too large
 preview-pdf-not-regular-file = Not a regular file
 preview-pdf-render-failed = The page couldn’t be rendered
 preview-pdf-render-failed-code = The page couldn’t be rendered (error { $code })
+
+## Export as PDF
+
+pdf-export-done = Exported to “{ $path }”
+pdf-export-failed = Couldn’t export the PDF: { $error }
+pdf-export-too-large = The file is too large to export
+pdf-export-title = Export as PDF
+pdf-export-page-size = Paper
+pdf-export-font = Font
+pdf-export-math-font = Equation font
+pdf-export-font-size = Font size (pt)
+pdf-export-margin-top = Top margin (mm)
+pdf-export-margin-bottom = Bottom margin (mm)
+pdf-export-margin-left = Left margin (mm)
+pdf-export-margin-right = Right margin (mm)
+pdf-export-page-numbers = Page numbers
+pdf-export-page-number-off = Off
+pdf-export-page-number-center = Centered
+pdf-export-page-number-right = Right
+pdf-export-page-number-left = Left
+pdf-export-font-placeholder = Same as Markdown preview
+pdf-export-font-default = Same as the preview
+pdf-export-editor-styles = Use the editor’s styles
+pdf-export-button = Export…
 latex-compiling = Compiling…
 latex-progress-download = Compiling · downloading { $name }
 latex-progress-pass = Compiling · pass { $pass }

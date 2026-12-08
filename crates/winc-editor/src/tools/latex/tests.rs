@@ -208,6 +208,50 @@ fn errors_without_a_file_belong_to_the_root_or_to_the_file_on_stderr() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// 回归：`\include{Contenidos/Portada}` 的 `.aux` 写进产物目录的同名子目录；子目录不存在时
+/// 编译停在第一行 `\include`（`I can't write on file 'Contenidos/Portada.aux'`）。
+/// 编译前要把这些子目录建好。
+#[cfg(unix)]
+#[test]
+fn include_subdirectories_are_created_in_the_output_dir() {
+    let shell = Shell::with_vars(vec![("PATH".into(), "/bin:/usr/bin".into())]);
+    let (root, run) = fake_compile("latex-include-dirs", "", "exit 0");
+    std::fs::create_dir_all(root.join("Contenidos")).unwrap();
+    std::fs::write(root.join("Contenidos/Portada.tex"), "contenido").unwrap();
+    std::fs::write(
+        &run.root,
+        "\\documentclass{article}\n\\include{Contenidos/Portada}\n",
+    )
+    .unwrap();
+    let out = run.pdf.parent().unwrap().to_path_buf();
+    assert!(!out.join("Contenidos").exists());
+    let compiled = compile(&shell, &run, &Cancel::default(), |_| {}).unwrap();
+    assert!(compiled.failure.is_none(), "{compiled:?}");
+    assert!(out.join("Contenidos").is_dir());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// 回归：上次编译失败后，latexmk 的数据库记着失败，源文件没变时它拒绝重跑，只回
+/// 「gave an error in previous invocation」。编译前删掉该数据库，让它重新判断。
+#[cfg(unix)]
+#[test]
+fn a_stale_latexmk_database_is_removed_before_compiling() {
+    let shell = Shell::with_vars(vec![("PATH".into(), "/bin:/usr/bin".into())]);
+    let (root, mut run) = fake_compile(
+        "latex-stale-fdb",
+        "",
+        "touch out/main.pdf && test ! -e out/main.fdb_latexmk",
+    );
+    run.fresh = true;
+    let out = run.pdf.parent().unwrap().to_path_buf();
+    std::fs::write(out.join("main.fdb_latexmk"), "stale").unwrap();
+    let compiled = compile(&shell, &run, &Cancel::default(), |_| {}).unwrap();
+    assert!(compiled.failure.is_none(), "{compiled:?}");
+    // 编译出的 PDF 落到主文件所在的目录，覆盖同名文件。
+    assert!(root.join("main.pdf").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn stalled_compiles_stop_and_say_why() {

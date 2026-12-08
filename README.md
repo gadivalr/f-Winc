@@ -50,7 +50,7 @@ Measured on macOS; results vary with hardware and system load.
 | Editing | Multiple cursors, find and replace, split panes, native input methods, smooth scrolling in gigabyte-sized files, and a Vim mode that also works in previews, the file tree, and Git logs |
 | Syntax | Highlighting for common programming, markup, data, and configuration languages, with lightweight go-to-definition and find usages that need no language server |
 | Formatting | Whole-file formatting through rustfmt, Prettier, Black, Ruff, gofmt, and other external tools |
-| Preview | Markdown with math and Mermaid diagrams, images, SVG, PDF and LaTeX (macOS and Windows), Word documents, and spreadsheets, with the source one click away |
+| Preview | Markdown with math and Mermaid diagrams, images, SVG, PDF and LaTeX, Word documents, and spreadsheets, with the source one click away |
 | Git | Side-by-side diffs with word-level highlights, all uncommitted changes in one tab, staging by hunk, committing selected lines, push, a commit graph, and blame |
 | Project | A file tree, quick open, and project search that follows `.gitignore`, in the sidebar or a dialog, with results as a list or a tree |
 | Terminal | An integrated terminal with split panes and tab groups that loads project Python environments automatically; save run configurations in `.winc/run.json`, or run the current Python or shell script in the terminal |
@@ -78,6 +78,20 @@ On macOS, winc is also available through Homebrew, and Homebrew installs update 
 ```sh
 brew install --cask winc
 ```
+
+On Linux, PDF and compiled LaTeX previews use the system Poppler GLib and Cairo libraries. They are
+loaded when a PDF is opened; the AppImage does not bundle them. Install the following packages if
+the preview reports that they are missing:
+
+| Distribution | Packages |
+| --- | --- |
+| Debian / Ubuntu | `libpoppler-glib8t64` (or `libpoppler-glib8` on older releases), `libcairo2` |
+| Fedora / RHEL | `poppler-glib`, `cairo` |
+| Arch Linux | `poppler-glib`, `cairo` |
+
+The deb and rpm packages recommend these libraries; the Arch package lists them as optional
+dependencies. Linux PDF previews accept files up to 256 MiB that can be opened without a password.
+LaTeX compilation also requires a TeX installation.
 
 On Windows, winc is also available through winget and Scoop. winget installs update in the app; Scoop installs update with `scoop update winc`.
 

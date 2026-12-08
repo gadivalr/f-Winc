@@ -69,6 +69,8 @@ enum AtomKind {
         path: PathBuf,
         /// 显示高度（逻辑像素），宽度记在同名的 `width` 字段。
         h: f32,
+        /// 图注文字（`<figcaption>`）；没有时为 `None`。
+        caption: Option<Arc<str>>,
     },
     /// 行内公式：排好的结果和原文（复制、查找用）。
     Math { b: Arc<MathBox>, tex: Arc<str> },
@@ -277,7 +279,11 @@ impl Cx<'_, '_> {
                     let Some(image) = images.next() else { continue };
                     match self.image(image, room) {
                         Some((path, w, h)) => atoms.push(Atom {
-                            kind: AtomKind::Image { path, h },
+                            kind: AtomKind::Image {
+                                path,
+                                h,
+                                caption: image.caption.as_deref().map(Arc::from),
+                            },
                             paragraph_at: 0,
                             width: w,
                             run,
@@ -500,9 +506,29 @@ impl Cx<'_, '_> {
             let mut image_h: f32 = 0.0;
             let mut math_below: f32 = 0.0;
             let mut line_h = para.size * para.line;
-            for atom in atoms {
+            // 只有图片的一行（没有文字、公式）才在图下排图注。
+            let standalone = !atoms
+                .iter()
+                .any(|a| !a.space && matches!(a.kind, AtomKind::Char(_) | AtomKind::Math { .. }));
+            let mut caption_below: f32 = 0.0;
+            // 图注：所在原子的序号、文字、字体、宽度和基线相对本行基线的偏移。
+            let mut caption: Option<(usize, Arc<str>, Font, f32, f32)> = None;
+            for (index, atom) in atoms.iter().enumerate() {
                 match &atom.kind {
-                    AtomKind::Image { h, .. } => image_h = image_h.max(*h),
+                    AtomKind::Image {
+                        h, caption: cap, ..
+                    } => {
+                        image_h = image_h.max(*h);
+                        if standalone && let Some(cap) = cap {
+                            let size = para.size * 0.8;
+                            let font = Font::new(self.prose, size).italic();
+                            let m = self.frame.metrics(font);
+                            let w = self.frame.measure(font, cap);
+                            let offset = para.size * 0.25 + m.ascent;
+                            caption_below = caption_below.max(offset + m.descent);
+                            caption = Some((index, cap.clone(), font, w, offset));
+                        }
+                    }
                     // 公式较高时增加该行的高度，上下各保留少量间距。
                     AtomKind::Math { b, .. } => {
                         image_h = image_h.max(b.asc + para.size * 0.15);
@@ -522,7 +548,7 @@ impl Cx<'_, '_> {
             }
             let half = ((line_h - ascent - descent) / 2.0).max(0.0);
             let above = (ascent + half).max(image_h);
-            let below = (descent + half).max(math_below);
+            let below = (descent + half).max(math_below).max(caption_below);
             let baseline = top + above;
             // 只有图片的一行，列表记号的顶端与图片的顶端对齐。
             let text = atoms
@@ -559,6 +585,7 @@ impl Cx<'_, '_> {
                 baseline,
                 (top, height),
                 &links,
+                caption.as_ref(),
                 out,
             );
             if let Some(source) = anchor {
@@ -596,6 +623,7 @@ impl Cx<'_, '_> {
         baseline: f32,
         (top, height): (f32, f32),
         links: &[(Arc<str>, Arc<str>)],
+        caption: Option<&(usize, Arc<str>, Font, f32, f32)>,
         out: &mut Vec<Item>,
     ) {
         let mut i = 0;
@@ -632,13 +660,27 @@ impl Cx<'_, '_> {
                         self.text.push(*c);
                         self.chars += 1;
                     }
-                    AtomKind::Image { path, h } => {
+                    AtomKind::Image { path, h, .. } => {
                         flush_text(out, &mut text, at, st, paragraph);
                         out.push(Item::Image {
                             rect: Rect::new(*pen, baseline - h, atom.width, *h),
                             path: path.clone(),
                             at: atom.source.map(|s| (self.chars, s)),
                         });
+                        // 图注在图下居中：只在图注所属的那张图片下画。
+                        if let Some((index, cap, font, w, offset)) = caption
+                            && *index == i
+                        {
+                            let x = *pen + (atom.width - w) / 2.0;
+                            out.push(Item::Text {
+                                x,
+                                baseline: baseline + offset,
+                                text: cap.clone().into(),
+                                font: *font,
+                                color: self.colors.muted,
+                                span: None,
+                            });
+                        }
                     }
                     AtomKind::Math { b, tex } => {
                         flush_text(out, &mut text, at, st, paragraph);

@@ -241,8 +241,22 @@ pub(in crate::app) fn font_weights(config: &Config) -> cpui_render::FontWeights 
     weights
 }
 
-/// 返回渲染层要加载的全部字体：界面与编辑区的字体和字重、汉字字形的语言，以及终端与
-/// Markdown 正文的字体组（[`TERMINAL_FONT`]、[`PROSE_FONT`]）。
+/// 返回 Markdown 公式使用的字体种类；未配置时保留渲染层的系统数学字体。
+pub(crate) fn math_font_kind(config: &Config) -> cpui_render::FontKind {
+    if !winc_config::font_list(config.markdown_math_font.as_deref()).is_empty() {
+        MATH_FONT
+    } else {
+        cpui_render::FontKind::Math
+    }
+}
+
+/// 返回 Markdown 公式的字体文件列表：读 MATH 表（纵向变体、线粗）和画字形轮廓用。
+pub(crate) fn math_specs(config: &Config) -> Vec<FontSpec> {
+    configured_fonts(&config.markdown_math_font)
+}
+
+/// 返回渲染层要加载的全部字体：界面与编辑区的字体和字重、汉字字形的语言，以及终端、
+/// Markdown 正文和公式的字体组。
 pub(crate) fn font_set(config: &Config) -> FontSet {
     let [mut mono, ui, terminal] = font_specs(config);
     // `WINC_FONT` 指定的字体文件排在编辑区字体的最前面，便于临时试用其他字体。
@@ -265,7 +279,13 @@ pub(crate) fn font_set(config: &Config) -> FontSet {
     let prose = fonts.add(FontStack::proportional(configured_fonts(
         &config.markdown_font,
     )));
-    debug_assert_eq!((terminal, prose), (TERMINAL_FONT, PROSE_FONT));
+    let math = fonts.add(FontStack::proportional(configured_fonts(
+        &config.markdown_math_font,
+    )));
+    debug_assert_eq!(
+        (terminal, prose, math),
+        (TERMINAL_FONT, PROSE_FONT, MATH_FONT)
+    );
     fonts
 }
 
@@ -338,4 +358,43 @@ pub(super) fn configured_theme_slot(config: &Config, themes: &Themes, dark: bool
         &config.light_theme
     };
     themes.index(dark, id.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_font_uses_the_system_font_until_configured() {
+        assert_eq!(
+            math_font_kind(&Config::default()),
+            cpui_render::FontKind::Math
+        );
+
+        let mut config = Config::default();
+        config.markdown_math_font = Some("Excalifont".to_owned());
+        assert_eq!(math_font_kind(&config), MATH_FONT);
+
+        config.markdown_math_font = Some(" , ".to_owned());
+        assert_eq!(math_font_kind(&config), cpui_render::FontKind::Math);
+    }
+
+    #[test]
+    fn configured_markdown_fonts_keep_separate_stacks() {
+        let mut config = Config::default();
+        config.markdown_font = Some("Patrick Hand".to_owned());
+        config.markdown_math_font = Some("Excalifont".to_owned());
+
+        let fonts = font_set(&config);
+
+        assert_eq!(fonts.stacks.len(), 3);
+        assert_eq!(
+            fonts.stacks[1].fonts,
+            [FontSpec::Name("Patrick Hand".to_owned())]
+        );
+        assert_eq!(
+            fonts.stacks[2].fonts,
+            [FontSpec::Name("Excalifont".to_owned())]
+        );
+    }
 }

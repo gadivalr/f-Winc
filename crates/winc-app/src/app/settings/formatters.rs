@@ -568,7 +568,8 @@ impl App {
             | Setting::UiFont
             | Setting::EditorFont
             | Setting::TerminalFont
-            | Setting::MarkdownFont => {
+            | Setting::MarkdownFont
+            | Setting::MarkdownMathFont => {
                 let target = match setting {
                     Setting::Language => MenuTarget::Locale,
                     Setting::RenderWhitespace => MenuTarget::Whitespace,

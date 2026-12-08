@@ -360,13 +360,15 @@ fn command_palette_runs_commands_and_remembers_them() {
     // Markdown 的写作命令只在编辑 Markdown 时列出，预览显示方式只在能预览的文件中列出。
     let installable = |a: &&crate::keymap::Action| {
         use crate::keymap::Action::{
-            DiffCopyToLeft, DiffCopyToRight, InstallShellCommand, LatexFocusMode, MoveToSplitDown,
-            MoveToSplitRight, NextPane, PreviousPane, SendHttpRequest, ShowPreviewOnly,
-            ShowPreviewSource, ShowPreviewSplit, ToggleAlwaysOnTop, ToggleExpandedPane,
-            UninstallShellCommand, Unsplit,
+            DiffCopyToLeft, DiffCopyToRight, ExportPdf, InstallShellCommand, LatexFocusMode,
+            MoveToSplitDown, MoveToSplitRight, NextPane, PreviousPane, SendHttpRequest,
+            ShowPreviewOnly, ShowPreviewSource, ShowPreviewSplit, ToggleAlwaysOnTop,
+            ToggleExpandedPane, UninstallShellCommand, Unsplit,
         };
         // 窗格、HTTP 请求、LaTeX 专注模式和复制改动的命令按当前标签和界面状态显示；测试中没有
         // 系统窗口，不能置顶。
+
+        // 窗格、HTTP 请求、复制改动和导出 PDF 的命令按当前标签和界面状态显示。
         !a.markdown_only()
             && !matches!(
                 a,
@@ -386,6 +388,7 @@ fn command_palette_runs_commands_and_remembers_them() {
                     | DiffCopyToLeft
                     | DiffCopyToRight
                     | ToggleAlwaysOnTop
+                    | ExportPdf
             )
     };
     let always = (palette().iter())

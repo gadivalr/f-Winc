@@ -1294,9 +1294,50 @@ pub fn sort_entries(entries: &mut [DirEntry], order: TreeSortOrder) {
     });
 }
 
-/// 读取目录的直接子项：跳过排除的条目（[`winc_search::rules_for`]），目录在前，同类按名字
-/// 自然排序（见
-/// [`natural_cmp`]）。
+/// 文件树里始终不显示以点开头的名字（`.assets`、`.gitignore`）。
+fn hidden_name(name: &str) -> bool {
+    name.starts_with('.')
+}
+
+/// 文件树里不显示的生成文件：编译工具写出的辅助文件（大小写不限），只留能编辑的源文件。
+fn hidden_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".synctex.gz") || lower.ends_with(".acn-min") {
+        return true;
+    }
+    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "acn"
+            | "aux"
+            | "bbl"
+            | "blg"
+            | "dvi"
+            | "fdb_latexmk"
+            | "fls"
+            | "glo"
+            | "glg"
+            | "gls"
+            | "idx"
+            | "ilg"
+            | "ind"
+            | "ist"
+            | "lof"
+            | "log"
+            | "lot"
+            | "nlo"
+            | "nls"
+            | "out"
+            | "synctex"
+            | "toc"
+            | "xdv"
+    )
+}
+
+/// 读取目录的直接子项：跳过点文件、生成文件及排除规则（[`winc_search::rules_for`]）匹配的
+/// 条目，目录在前，同类按名字自然排序（见 [`natural_cmp`]）。PDF 照常列出，以便打开其预览。
 ///
 /// # Errors
 ///
@@ -1305,7 +1346,7 @@ pub fn list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
     list_dir_with(dir, Listing::default())
 }
 
-/// 按 `listing` 读取目录的直接子项：跳过排除的条目，目录始终在前。
+/// 读取目录的直接子项并按 `order` 排序：跳过点文件、生成文件及排除的条目，目录始终在前。
 ///
 /// 要用元数据时（[`Listing::metadata`]）批量查询各项的修改时间和文件的大小，远端的目录只需
 /// 一次往返；读不到元数据的项仍保留，按修改时间排序时排在有修改时间的同类项之后。
@@ -1318,6 +1359,10 @@ pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> 
     let mut children: Vec<DirEntry> = winc_backend::fs::read_dir(dir)?
         .filter_map(Result::ok)
         .filter_map(|entry| {
+            let name = entry.name.to_string_lossy().into_owned();
+            if hidden_name(&name) {
+                return None;
+            }
             let path = entry.path();
             // 远端的名字在虚拟路径中经过转义（见 `winc_backend::join`）：显示、排序和排除规则都按
             // 远端的写法。
@@ -1332,7 +1377,7 @@ pub fn list_dir_with(dir: &Path, listing: Listing) -> io::Result<Vec<DirEntry>> 
             } else {
                 entry.kind.is_dir()
             };
-            if rules.excludes_child(dir, &name, is_dir) {
+            if (!is_dir && hidden_file(&name)) || rules.excludes_child(dir, &name, is_dir) {
                 return None;
             }
             let kind = if is_dir {

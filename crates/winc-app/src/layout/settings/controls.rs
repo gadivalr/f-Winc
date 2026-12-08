@@ -46,7 +46,8 @@ impl Setting {
             Setting::EditorFont
             | Setting::UiFont
             | Setting::TerminalFont
-            | Setting::MarkdownFont => SettingControl::Font,
+            | Setting::MarkdownFont
+            | Setting::MarkdownMathFont => SettingControl::Font,
             Setting::EditorSize
             | Setting::EditorLineHeight
             | Setting::EditorFontWeight

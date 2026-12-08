@@ -664,6 +664,10 @@ pub fn editor_menu(
         menu.push(Item(PastePlain, editable));
     }
     menu.push(Item(CopyReference, true));
+    // Markdown 文档可以导出为 PDF。
+    if markdown {
+        menu.push(Item(ExportPdf, true));
+    }
     menu
 }
 
@@ -994,6 +998,26 @@ pub(crate) const COMMON_UI_FONTS: &[&str] = &[
     "Ubuntu",
 ];
 
+/// 返回导出 PDF 对话框中字体菜单的菜单项：第一项是「与预览相同」，其后是全部已安装的字族。
+///
+/// 菜单可以滚动，也能键入文字筛选，字体多时也能找到。
+pub fn pdf_font_menu() -> Vec<MenuEntry> {
+    use MenuEntry::{Item, Separator};
+
+    let fonts = cpui_render::installed_fonts();
+    let mut menu = vec![Item(MenuCommand::PdfFontDefault, true)];
+    if !fonts.is_empty() {
+        menu.push(Separator);
+        menu.extend(
+            fonts
+                .iter()
+                .enumerate()
+                .map(|(i, _)| Item(MenuCommand::PdfFont(i), true)),
+        );
+    }
+    menu
+}
+
 /// 返回字体菜单的菜单项：第一项是「系统默认」（终端字体为「跟随编辑器」），其后是已安装的
 /// 字族，当前的选择打勾；最后一组是子菜单「其他字体」和「后备字体」（见 [`fallback_font_menu`]）。
 ///
@@ -1006,7 +1030,10 @@ pub fn font_menu(setting: Setting, current: Option<&str>) -> Vec<MenuEntry> {
     let item = |(i, _)| Item(MenuCommand::Font(i), true);
     let fonts = cpui_render::installed_fonts().iter().enumerate();
     let primary = winc_config::font_list(current).first().copied();
-    let ui = matches!(setting, Setting::UiFont | Setting::MarkdownFont);
+    let ui = matches!(
+        setting,
+        Setting::UiFont | Setting::MarkdownFont | Setting::MarkdownMathFont
+    );
     let common = if ui { COMMON_UI_FONTS } else { COMMON_FONTS };
     let (first, rest): (Vec<_>, Vec<_>) = fonts.partition(|(_, family)| {
         common.contains(&family.name.as_str()) || primary == Some(family.name.as_str())

@@ -33,6 +33,7 @@ cmd-save = Save
 cmd-save-without-formatting = Save Without Formatting
 cmd-save-as = Save As…
 cmd-save-all = Save All
+cmd-export-pdf = Export as PDF…
 cmd-close-tab = Close Tab
 cmd-close-other-tabs = Close Other Tabs
 cmd-close-all-tabs = Close All Tabs

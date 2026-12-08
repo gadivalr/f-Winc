@@ -15,6 +15,12 @@ pub const QUESTION_LINE_H: f32 = 18.0;
 const QUESTION_W: f32 = 520.0;
 /// 询问对话框的名称列宽度（逻辑像素）：容纳英文名称中最长的 `Fingerprint`。
 const QUESTION_LABEL_W: f32 = 76.0;
+/// 导出 PDF 对话框的宽度（逻辑像素）：九行输入框与最长的「Bottom margin (mm)」标签同行放得下。
+const PDF_W: f32 = 600.0;
+/// 导出 PDF 对话框的 nombre column宽度（逻辑像素）：「Bottom margin (mm)」在较大的界面字号与手写字体下也放得下。
+const PDF_LABEL_W: f32 = 160.0;
+/// 导出 PDF 对话框中页面预览缩略图区域的高度（仅 Linux）。
+const PDF_THUMB_H: f32 = 120.0;
 
 /// 交互式变基对话框的宽度（逻辑像素）：提交说明在一行内可读。
 const REBASE_W: f32 = 640.0;
@@ -66,6 +72,12 @@ pub enum DialogPart {
     NewWindow,
     /// 新建分支的「创建后签出」。
     Checkout,
+    /// 导出 PDF 对话框中的第 `i` 个输入框（从上到下）。
+    PdfField(usize),
+    /// 导出 PDF 对话框中第 `i` 个字体输入框右端的按钮：列出已安装的字体。
+    PdfFontButton(usize),
+    /// 导出 PDF 对话框中的「用编辑区的样式」勾选项。
+    PdfStyles,
 }
 
 /// 新建工作树对话框的整套几何；绘制、悬停和点击都从这里取位置。
@@ -103,6 +115,10 @@ pub struct DialogLayout {
     pub cancel: Rect,
     /// 主按钮。
     pub confirm: Rect,
+    /// 导出 PDF 对话框的各个输入框，按从上 a下的顺序；其他对话框为空。
+    pub pdf_fields: Vec<Rect>,
+    /// Área donde se dibujan las miniaturas de páginas del PDF (solo Linux); `None` cuando no hay previews.
+    pub pdf_thumbnails: Option<Rect>,
 }
 
 impl DialogLayout {
@@ -225,6 +241,8 @@ impl DialogLayout {
             options: options.into_iter().map(|(p, r)| (p, at(r))).collect(),
             cancel: at(cancel),
             confirm: at(confirm),
+            pdf_fields: Vec::new(),
+            pdf_thumbnails: None,
         }
     }
 
@@ -311,6 +329,92 @@ impl DialogLayout {
             confirm: at(confirm),
             ..DialogLayout::default()
         }
+    }
+
+    /// 计算导出 PDF 对话框的几何：`inputs` 是输入框的个数（从上到下）。
+    ///
+    /// 版式与询问对话框相同：左边一窄列右对齐的名称，右边输入框，卡片底部「取消」「导出」。
+    /// 输入框下面有「用编辑区的样式」勾选项；第 1、2 个输入框（正文和公式的字体）右端各有一个
+    /// 按钮，列出已安装的字体。
+    pub fn pdf_export(window: Rect, inputs: usize) -> Self {
+        let w = PDF_W.min(window.w - SETTINGS_MARGIN * 2.0).max(0.0);
+        let inner = (w - SETTINGS_PAD * 2.0).max(0.0);
+        // 窗口很窄时名称列至多占内宽的四成，剩下的留给输入框。
+        let label_w = PDF_LABEL_W.min(inner * 0.4);
+        let x = SETTINGS_PAD;
+        let cx = x + label_w + DIALOG_LABEL_GAP;
+        let cw = (inner - label_w - DIALOG_LABEL_GAP).max(0.0);
+        let header = Rect::new(0.0, 0.0, w, SETTINGS_HEADER);
+        let close = Rect::new(
+            w - 12.0 - BUTTON,
+            (SETTINGS_HEADER - BUTTON) / 2.0,
+            BUTTON,
+            BUTTON,
+        );
+        let mut y = header.bottom() + 4.0;
+        let mut labels = Vec::new();
+        let mut fields = Vec::new();
+        for _ in 0..inputs {
+            labels.push(Rect::new(x, y, label_w, DIALOG_FIELD_H));
+            fields.push(Rect::new(cx, y, cw, DIALOG_FIELD_H));
+            y += DIALOG_FIELD_H + DIALOG_GAP;
+        }
+        // 勾选项在输入框下面，勾选框的左边与输入框的左边对齐。
+        y += 2.0;
+        let option = Rect::new(cx, y, cw, DIALOG_FIELD_H);
+        y = option.bottom();
+        y += 8.0;
+        // Area de miniaturas de página de vista previa de PDF (solo Linux).
+        let thumbnails = Rect::new(cx, y, cw, PDF_THUMB_H);
+        y = thumbnails.bottom();
+        y += 16.0;
+        let confirm = Rect::new(
+            x + inner - DIALOG_BUTTON_W,
+            y,
+            DIALOG_BUTTON_W,
+            SETTINGS_CONTROL_H,
+        );
+        let cancel = Rect::new(
+            confirm.x - 8.0 - DIALOG_BUTTON_W,
+            y,
+            DIALOG_BUTTON_W,
+            SETTINGS_CONTROL_H,
+        );
+        let h = confirm.bottom() + SETTINGS_PAD;
+        let room = (window.h - h).max(0.0);
+        let (dx, dy) = (
+            (window.x + (window.w - w) / 2.0).round(),
+            (window.y + room * 0.28).round(),
+        );
+        let at = |r: Rect| Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+        DialogLayout {
+            card: at(Rect::new(0.0, 0.0, w, h)),
+            pdf_fields: fields.iter().map(|&r| at(r)).collect(),
+            header: at(header),
+            close: at(close),
+            labels: labels.into_iter().map(at).collect(),
+            options: vec![(DialogPart::PdfStyles, at(option))],
+            cancel: at(cancel),
+            confirm: at(confirm),
+            pdf_thumbnails: Some(at(thumbnails)),
+            ..DialogLayout::default()
+        }
+    }
+
+    /// 导出 PDF 对话框中第 `field` 个字体输入框右端的按钮：列出已安装的字体。
+    ///
+    /// 只有正文（第 1 个）和公式（第 2 个）的字体有按钮；没有这个输入框时返回 `None`。
+    pub fn pdf_font_button(&self, field: usize) -> Option<Rect> {
+        if !PDF_FONT_FIELDS.contains(&field) {
+            return None;
+        }
+        let rect = self.pdf_fields.get(field)?;
+        Some(Rect::new(
+            rect.right() - PDF_FONT_BUTTON_W,
+            rect.y,
+            PDF_FONT_BUTTON_W,
+            rect.h,
+        ))
     }
 
     /// 计算交互式变基对话框的几何：`rows` 是提交数，`warning` 表示有已推送的提交。
@@ -490,10 +594,30 @@ impl DialogLayout {
             (self.third, DialogPart::Third),
             (self.base, DialogPart::Base),
         ];
+        // 字体输入框右端的按钮叠在输入框里面，先匹配这一项。
+        let buttons: Vec<(Rect, DialogPart)> = PDF_FONT_FIELDS
+            .iter()
+            .filter_map(|&field| {
+                self.pdf_font_button(field)
+                    .map(|rect| (rect, DialogPart::PdfFontButton(field)))
+            })
+            .collect();
         // 选择按钮叠在输入框里面，先匹配这一项。
-        (change.into_iter().chain(parts))
+        (change.into_iter().chain(buttons).chain(parts))
+            .chain(
+                self.pdf_fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &rect)| (rect, DialogPart::PdfField(i))),
+            )
             .chain(self.options.iter().map(|&(part, row)| (row, part)))
             .find(|(rect, _)| rect.contains(x, y))
             .map(|(_, part)| part)
     }
 }
+
+/// 导出 PDF 对话框中字体输入框的位置（从上到下数）：正文和公式。
+const PDF_FONT_FIELDS: [usize; 2] = [1, 2];
+
+/// 导出 PDF 对话框中字体输入框右端按钮的宽度。
+const PDF_FONT_BUTTON_W: f32 = 26.0;

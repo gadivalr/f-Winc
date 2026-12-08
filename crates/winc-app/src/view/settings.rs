@@ -859,6 +859,10 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             app.config.markdown_font.clone(),
             t!("settings-markdown-font-default"),
         ),
+        Setting::MarkdownMathFont => (
+            app.config.markdown_math_font.clone(),
+            t!("settings-markdown-math-font-default"),
+        ),
         Setting::FormatCommand(_) | Setting::FixCommand(_) => {
             (None, t!("settings-command-placeholder"))
         }

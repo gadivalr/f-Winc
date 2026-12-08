@@ -42,6 +42,7 @@ impl Action {
             SaveWithoutFormatting => t!("cmd-save-without-formatting"),
             SaveAs => t!("cmd-save-as"),
             SaveAll => t!("cmd-save-all"),
+            ExportPdf => t!("cmd-export-pdf"),
             CloseTab => t!("cmd-close-tab"),
             CloseOtherTabs => t!("cmd-close-other-tabs"),
             CloseAllTabs => t!("cmd-close-all-tabs"),

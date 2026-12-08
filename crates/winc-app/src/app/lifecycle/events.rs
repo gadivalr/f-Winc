@@ -169,6 +169,7 @@ impl ApplicationHandler<UserEvent> for App {
                 !terminal.is_empty(),
             ),
             ("markdown.font", &self.config.markdown_font, true),
+            ("markdown.mathFont", &self.config.markdown_math_font, true),
         ]
         .into_iter()
         .filter(|&(_, _, own)| own)
@@ -759,6 +760,14 @@ impl App {
             UserEvent::ReopenEncoding(id, encoding) => self.reopen_with_encoding(id, encoding),
             UserEvent::ShowHex(id) => self.show_hex_now(id),
             UserEvent::ImageReady => self.poll_images(),
+            UserEvent::PdfExported(path, error, previews) => {
+                self.pdf_page_previews = previews;
+                self.pdf_finished(&path, error);
+            }
+            UserEvent::PdfPreviewsReady(previews) => {
+                self.pdf_page_previews = previews;
+                self.request_redraw();
+            }
             UserEvent::Terminal => self.poll_terminal(),
         }
     }

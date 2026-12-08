@@ -70,6 +70,13 @@ preview-markdown-drop-restructures = 无法移到这里：会改变文档的结�
 preview-markdown-insert-above = 在上方插入块
 preview-markdown-insert-below = 在下方插入块
 
+## Math formula errors
+
+preview-math-dimension-invalid = Invalid row spacing “{ $raw }”: { $reason } (position { $position })
+preview-math-dimension-number = invalid number
+preview-math-dimension-unit-missing = missing unit
+preview-math-dimension-unit-unknown = unknown unit “{ $unit }”
+
 ## Markdown 表格工具栏
 
 preview-table-insert-row = 插入行
@@ -117,6 +124,7 @@ preview-epub-chapter-damaged = 无法读取「{ $name }」：文件已损坏
 ## PDF 预览
 
 preview-pdf-unsupported = 当前系统不支持预览 PDF
+preview-pdf-linux-missing-library = PDF 预览需要系统的 Poppler GLib 和 Cairo 库。请通过软件包管理器安装后重试。
 preview-pdf-invalid = 不是有效的 PDF 文件
 preview-pdf-zoom = PDF 缩放 { $zoom }%
 preview-pdf-page = 第 { $page } / { $total } 页
@@ -127,6 +135,30 @@ preview-pdf-too-large = 文件过大
 preview-pdf-not-regular-file = 不是普通文件
 preview-pdf-render-failed = 无法渲染此页
 preview-pdf-render-failed-code = 无法渲染此页（错误代码 { $code }）
+
+## 导出 PDF
+
+pdf-export-done = 已导出到「{ $path }」
+pdf-export-failed = 无法导出 PDF：{ $error }
+pdf-export-too-large = 文件过大，无法导出
+pdf-export-title = 导出为 PDF
+pdf-export-page-size = 纸张
+pdf-export-font = 字体
+pdf-export-math-font = Equation font
+pdf-export-font-size = 字号（点）
+pdf-export-margin-top = 上边距（毫米）
+pdf-export-margin-bottom = 下边距（毫米）
+pdf-export-margin-left = 左边距（毫米）
+pdf-export-margin-right = 右边距（毫米）
+pdf-export-page-numbers = 页码
+pdf-export-page-number-off = 不显示
+pdf-export-page-number-center = 居中
+pdf-export-page-number-right = 右侧
+pdf-export-page-number-left = 左侧
+pdf-export-font-placeholder = 与 Markdown 预览相同
+pdf-export-font-default = Same as the preview
+pdf-export-editor-styles = Use the editor’s styles
+pdf-export-button = 导出…
 latex-compiling = 正在编译…
 latex-progress-download = 正在编译 · 下载宏包 { $name }
 latex-progress-pass = 正在编译 · 第 { $pass } 遍

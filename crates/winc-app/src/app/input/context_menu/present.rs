@@ -543,6 +543,7 @@ impl App {
                 .collect(),
             &MenuTarget::Font(setting) => font_menu(setting, self.font_value(setting).as_deref()),
             &MenuTarget::LspServer(id, slot) => self.lsp_server_menu(id, slot),
+            &MenuTarget::PdfFont(_) => pdf_font_menu(),
             MenuTarget::AddLspLanguage => self.lsp_language_menu(),
             &MenuTarget::Tool(task, id) => {
                 let row = self.settings.tool_row(tool_setting(task, id));
@@ -722,11 +723,21 @@ impl App {
                     MenuEntry::Separator,
                     MenuEntry::Item(MenuCommand::SelectAll, true),
                 ]);
-                // 右键点击图片时提供「在新标签中打开图片」和「图片大小」，两项同在一组。
+                // 右键点击图片时提供打开、居中独立图片和调整大小的操作。
                 let (picture, image) = (
                     self.preview.markdown.menu_picture.is_some(),
                     self.preview.markdown.menu_image.is_some(),
                 );
+                let centerable = self
+                    .preview
+                    .markdown
+                    .menu_image
+                    .is_some_and(|image| self.can_center_image(image));
+                let captionable = self
+                    .preview
+                    .markdown
+                    .menu_image
+                    .is_some_and(|image| self.can_caption_image(image));
                 if picture || image {
                     menu.push(MenuEntry::Separator);
                 }
@@ -735,6 +746,12 @@ impl App {
                     menu.push(MenuEntry::Item(MenuCommand::CopyImage, true));
                 }
                 if image {
+                    if centerable {
+                        menu.push(MenuEntry::Item(MenuCommand::CenterImage, true));
+                    }
+                    if captionable {
+                        menu.push(MenuEntry::Item(MenuCommand::CaptionImage, true));
+                    }
                     use crate::app::preview::markdown::resize::PRESETS;
                     let sizes = PRESETS.map(|p| MenuEntry::Item(MenuCommand::ImageWidth(p), true));
                     menu.push(MenuEntry::Submenu(
@@ -754,6 +771,7 @@ impl App {
                     MenuEntry::Submenu(t!("menu-text-width").into(), text_width_menu()),
                     MenuEntry::Item(MenuCommand::MarkdownLineNumbers, true),
                     MenuEntry::Separator,
+                    MenuEntry::Item(MenuCommand::ExportPdf, self.markdown_exportable()),
                     MenuEntry::Item(
                         MenuCommand::RevealSource,
                         self.preview.markdown.menu_source.is_some(),
@@ -788,6 +806,7 @@ impl App {
                 if has_source {
                     menu.extend([
                         MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::ExportPdf, self.markdown_exportable()),
                         MenuEntry::Item(
                             MenuCommand::RevealSource,
                             self.preview.markdown.menu_source.is_some(),
@@ -968,7 +987,8 @@ impl App {
                         MenuEntry::Item(MenuCommand::MoveTerminalToPanel, true),
                     ]);
                 }
-                if doc.can_lock() && doc.shows_text() {
+                // Markdown 只看预览时 `shows_text` 为假，但预览可以直接编辑，用 `edits_text`。
+                if doc.can_lock() && doc.edits_text() {
                     let command = MenuCommand::ReadOnly(!doc.is_locked());
                     menu.extend([MenuEntry::Separator, MenuEntry::Item(command, true)]);
                 }

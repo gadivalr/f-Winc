@@ -6,7 +6,7 @@
 //! 按「创建」执行的操作随输入的名称变化（[`FormPlan`]）：新建工作树时可能是新建分支、签出已有的、
 //! 跟踪远程的，或者已经在别的工作树里签出着（主按钮换成「打开」）；不能做的原因写在框里。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use crate::app::git::PushPreview;
@@ -20,11 +20,43 @@ use super::log::short;
 use super::question::QuestionView;
 use super::rebase::RebaseForm;
 use super::worktree::NameTarget;
+use crate::app::DocumentId;
 use crate::app::animation::{CONFIRM_MOTION, Clock};
 use crate::app::editor::find::ref_name_field;
 use crate::app::{App, Focus, Hover, TextField, UserEvent};
 use crate::askpass::Prompt;
 use crate::layout::{DialogLayout, DialogPart};
+
+/// 导出 PDF 时默认的留白（毫米）。
+const DEFAULT_MARGIN_MM: f32 = winc_config::Config::PDF_DEFAULT_MARGIN_MM;
+
+/// Tamaño en píxeles de cada miniatura de página de vista previa al exportar (solo Linux).
+const PDF_PREVIEW_THUMB_WIDTH: u32 = 200;
+const PDF_PREVIEW_THUMB_HEIGHT: u32 = 267;
+
+/// 导出 PDF 对话框的输入框个数：纸张、正文字体、公式字体、字号、上、下、左、右留白、页码位置。
+const PDF_FIELD_COUNT: usize = 9;
+/// 页码位置所在输入框的序号（从上到下数，从 0 起）。
+pub(crate) const PDF_PAGE_NUMBER_FIELD: usize = 8;
+
+/// 页码位置在输入框里写成的文字（按当前语言）。
+fn pdf_page_number_label(position: winc_config::PdfPageNumber) -> &'static str {
+    match position {
+        winc_config::PdfPageNumber::Off => winc_i18n::t!("pdf-export-page-number-off"),
+        winc_config::PdfPageNumber::Center => winc_i18n::t!("pdf-export-page-number-center"),
+        winc_config::PdfPageNumber::Right => winc_i18n::t!("pdf-export-page-number-right"),
+        winc_config::PdfPageNumber::Left => winc_i18n::t!("pdf-export-page-number-left"),
+    }
+}
+
+/// 把数字写成输入框里的文字：整数不写小数点。
+fn format_number(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{}", value.round() as i32)
+    } else {
+        format!("{value:.2}")
+    }
+}
 
 /// 表单对话框是哪一种。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +91,8 @@ pub(crate) enum FormKind {
     Connect,
     /// 推送或拉取：远程、分支、会送出或带来的提交；推送可一并推送标签，拉取可选变基。
     Transfer(Box<TransferForm>),
+    /// 导出 Markdown 文档为 PDF：调整纸张、留白、字体和栏宽后保存。
+    PdfExport(DocumentId),
 }
 
 /// 推送或拉取对话框的方向。
@@ -120,6 +154,7 @@ impl FormKind {
             | FormKind::Branch { .. }
             | FormKind::Clone(_)
             | FormKind::Transfer(_)
+            | FormKind::PdfExport(_)
             | FormKind::Rebase(_) => None,
         }
     }
@@ -164,6 +199,12 @@ pub(crate) struct FormDialog {
     pub confirm_width: Option<f32>,
     /// 主按钮换了字后宽度的过渡：（起始宽度、目标宽度、时钟）。
     pub confirm_motion: Option<(f32, f32, Clock)>,
+    /// 导出 PDF 对话框的输入框，按从上到下的顺序：纸张、正文字体、公式字体、字号和四边留白。
+    pub pdf_fields: Vec<TextField>,
+    /// 导出 PDF 时是否用编辑区的配色（白底黑字的经典样式是另一回事）。
+    pub pdf_editor_styles: bool,
+    /// 导出 PDF 时页脚页码的位置；输入框里只显示它的名字，值以这里为准。
+    pub pdf_page_number: winc_config::PdfPageNumber,
     /// 打开对话框前的焦点，关闭以后还回去。
     back: Focus,
 }
@@ -327,6 +368,134 @@ impl App {
         }
     }
 
+    /// 打开导出 PDF 的对话框，输入框里填当前的设置：纸张、正文和公式的字体、字号和四边留白。
+    ///
+    /// 打开时会在后台渲染每页的预览图（仅 Linux），供对话框中显示。
+    pub(in crate::app) fn open_pdf_export_dialog(&mut self, doc: DocumentId) {
+        let (values, editor_styles, page_number) = {
+            let config = &self.config;
+            let page_number = config.pdf_page_number.unwrap_or_default();
+            let values = [
+                config.pdf_page_size.unwrap_or_default().value().to_owned(),
+                config
+                    .pdf_font
+                    .clone()
+                    .or_else(|| config.markdown_font.clone())
+                    .unwrap_or_default(),
+                config
+                    .pdf_math_font
+                    .clone()
+                    .or_else(|| config.markdown_math_font.clone())
+                    .unwrap_or_default(),
+                format_number(config.pdf_font_size.unwrap_or_else(|| {
+                    crate::app::preview::markdown::laid::body_size(self) * winc_pdf::SCALE
+                })),
+                format_number(config.pdf_margin_top.unwrap_or(DEFAULT_MARGIN_MM)),
+                format_number(config.pdf_margin_bottom.unwrap_or(DEFAULT_MARGIN_MM)),
+                format_number(config.pdf_margin_left.unwrap_or(DEFAULT_MARGIN_MM)),
+                format_number(config.pdf_margin_right.unwrap_or(DEFAULT_MARGIN_MM)),
+                pdf_page_number_label(page_number).to_owned(),
+            ];
+            (
+                values,
+                config.pdf_editor_styles.unwrap_or(true),
+                page_number,
+            )
+        };
+        self.show_form_dialog(
+            FormKind::PdfExport(doc),
+            TextField::default(),
+            DialogPart::PdfField(0),
+        );
+        if let Some(dialog) = &mut self.overlays.form_dialog {
+            dialog.pdf_fields = values
+                .into_iter()
+                .map(|text| {
+                    let mut field = TextField::default();
+                    field.set_text(&text);
+                    field
+                })
+                .collect();
+            dialog.pdf_editor_styles = editor_styles;
+            dialog.pdf_page_number = page_number;
+        }
+        // 打开导出对话框时在后台渲染每页的 PDF 预览图（仅 Linux）。
+        #[cfg(target_os = "linux")]
+        {
+            let Some(document) = self.editor.document(doc) else {
+                return;
+            };
+            let Some(rope) = document.text().rope() else {
+                return;
+            };
+            let text = rope.to_string();
+            let base = document
+                .path
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(Path::to_path_buf);
+            let options = self.pdf_options();
+            let Some(proxy) = self.link.proxy.clone() else {
+                return;
+            };
+            winc_editor::background::spawn(move || {
+                let result = winc_pdf::export_with_previews(
+                    &text,
+                    base.as_deref(),
+                    &options,
+                    PDF_PREVIEW_THUMB_WIDTH,
+                    PDF_PREVIEW_THUMB_HEIGHT,
+                );
+                let previews = result.ok().map(|(_pdf, previews)| previews);
+                let _ = proxy.send_event(UserEvent::PdfPreviewsReady(previews));
+            });
+        }
+    }
+
+    /// 在导出对话框的「页码」一栏按左右方向键切换位置：不显示、居中、右侧、左侧。
+    pub(in crate::app) fn cycle_pdf_page_number(&mut self, forward: bool) {
+        let Some(dialog) = &mut self.overlays.form_dialog else {
+            return;
+        };
+        let all = winc_config::PdfPageNumber::ALL;
+        let at = all
+            .iter()
+            .position(|&position| position == dialog.pdf_page_number)
+            .unwrap_or(0);
+        let next = if forward {
+            all[(at + 1) % all.len()]
+        } else {
+            all[(at + all.len() - 1) % all.len()]
+        };
+        dialog.pdf_page_number = next;
+        if let Some(field) = dialog.pdf_fields.get_mut(PDF_PAGE_NUMBER_FIELD) {
+            field.set_text(pdf_page_number_label(next));
+        }
+        self.request_redraw();
+    }
+
+    /// 在导出对话框的「纸张」一栏按左右方向键切换大小。
+    pub(in crate::app) fn cycle_pdf_page_size(&mut self, forward: bool) {
+        let Some(dialog) = &mut self.overlays.form_dialog else {
+            return;
+        };
+        let Some(field) = dialog.pdf_fields.first_mut() else {
+            return;
+        };
+        let current = winc_config::PdfPageSize::from_value(field.text().trim()).unwrap_or_default();
+        let at = winc_config::PdfPageSize::ALL
+            .iter()
+            .position(|&size| size == current)
+            .unwrap_or(0);
+        let len = winc_config::PdfPageSize::ALL.len();
+        let next = if forward {
+            (at + 1) % len
+        } else {
+            (at + len - 1) % len
+        };
+        field.set_text(winc_config::PdfPageSize::ALL[next].value());
+    }
+
     /// 关闭其他浮层，显示表单对话框：`name` 是它的输入框，`focus` 是一开始的键盘焦点。
     pub(in crate::app) fn show_form_dialog(
         &mut self,
@@ -363,6 +532,9 @@ impl App {
             error: None,
             confirm_width: None,
             confirm_motion: None,
+            pdf_fields: Vec::new(),
+            pdf_editor_styles: true,
+            pdf_page_number: winc_config::PdfPageNumber::Off,
             back,
         });
         self.focus = Focus::Dialog;
@@ -378,6 +550,10 @@ impl App {
         let Some(dialog) = self.overlays.form_dialog.take() else {
             return;
         };
+        // Limpiar las vistas previas de página del PDF al cerrar el diálogo de exportación.
+        if matches!(dialog.kind, FormKind::PdfExport(_)) {
+            self.pdf_page_previews = None;
+        }
         // 克隆完成前关闭对话框即取消克隆。
         if dialog.running.is_some() && matches!(dialog.kind, FormKind::Clone(_)) {
             self.cancel_clone();
@@ -440,6 +616,7 @@ impl App {
             Some(FormKind::Branch { .. }) => {
                 DialogLayout::compute(window, false, &[DialogPart::Checkout])
             }
+            Some(FormKind::PdfExport(_)) => DialogLayout::pdf_export(window, PDF_FIELD_COUNT),
             // 勾选项借用已有的部件：推送时 `Copy` 是「推送标签」，`NewWindow` 是「不再询问」；
             // 拉取时 `Copy` 是「变基」。推送到某个提交为止总要确认，没有「不再询问」。
             Some(FormKind::Transfer(form)) => {
@@ -528,6 +705,15 @@ impl App {
                     dir: None,
                 }
             }
+            FormKind::PdfExport(_) => FormPlan {
+                problem: None,
+                problem_in: None,
+                confirm: t!("pdf-export-button"),
+                enabled: true,
+                base: String::new(),
+                base_enabled: false,
+                dir: None,
+            },
             FormKind::Question(prompt, _) => FormPlan {
                 problem: None,
                 problem_in: None,
@@ -697,6 +883,19 @@ impl App {
         if dialog.running.is_some() || !self.form_plan(dialog).enabled {
             return;
         }
+        if let FormKind::PdfExport(doc) = dialog.kind {
+            let values: Vec<String> = dialog
+                .pdf_fields
+                .iter()
+                .map(|field| field.text().to_owned())
+                .collect();
+            let editor_styles = dialog.pdf_editor_styles;
+            let page_number = dialog.pdf_page_number;
+            self.close_form_dialog();
+            self.apply_pdf_options(&values, editor_styles, page_number);
+            self.export_pdf(doc);
+            return;
+        }
         if matches!(dialog.kind, FormKind::Question(..)) {
             self.answer_git_question();
             return;
@@ -766,6 +965,7 @@ impl App {
             | FormKind::CompareRevision { .. }
             | FormKind::RenameGroup(_)
             | FormKind::LogPath
+            | FormKind::PdfExport(_)
             | FormKind::AddRepository => {}
             FormKind::Clone(_) => self.submit_clone(),
             FormKind::Transfer(form) => {
@@ -827,6 +1027,17 @@ impl App {
             return Vec::new();
         };
         let plan = self.form_plan(dialog);
+        if matches!(dialog.kind, FormKind::PdfExport(_)) {
+            let mut order: Vec<DialogPart> = (0..dialog.pdf_fields.len())
+                .map(DialogPart::PdfField)
+                .collect();
+            order.push(DialogPart::PdfStyles);
+            order.push(DialogPart::Cancel);
+            if plan.enabled {
+                order.push(DialogPart::Confirm);
+            }
+            return order;
+        }
         if let FormKind::Rebase(form) = &dialog.kind {
             let mut order = Vec::new();
             if !form.message_only() {
@@ -988,7 +1199,12 @@ impl App {
             return;
         }
         match self.dialog_part_at(x, y) {
-            Some(part @ (DialogPart::Branch | DialogPart::Second | DialogPart::Third)) => {
+            Some(
+                part @ (DialogPart::Branch
+                | DialogPart::Second
+                | DialogPart::Third
+                | DialogPart::PdfField(_)),
+            ) => {
                 self.focus = Focus::Dialog;
                 if let Some(dialog) = &mut self.overlays.form_dialog {
                     dialog.focus = part;
@@ -1012,7 +1228,10 @@ impl App {
         match part {
             DialogPart::Close | DialogPart::Cancel => self.close_form_dialog(),
             DialogPart::Confirm => self.submit_form_dialog(),
-            DialogPart::Branch | DialogPart::Second | DialogPart::Third => {
+            DialogPart::Branch
+            | DialogPart::Second
+            | DialogPart::Third
+            | DialogPart::PdfField(_) => {
                 self.submit_form_dialog();
             }
             DialogPart::Base => {
@@ -1022,6 +1241,25 @@ impl App {
                     self.open_context_menu(MenuTarget::FormRemote, menu_below(base));
                 } else {
                     self.open_branch_picker(crate::app::GitAnchor::FormBase);
+                }
+            }
+            // 字体输入框右端的按钮：列出已安装的字体。
+            DialogPart::PdfFontButton(field) => {
+                use crate::app::input::context_menu::{MenuTarget, menu_below};
+                let kind = match field {
+                    1 => crate::app::workspace::pdf::PdfFont::Text,
+                    2 => crate::app::workspace::pdf::PdfFont::Math,
+                    _ => return,
+                };
+                let Some(rect) = self.dialog_layout().pdf_font_button(field) else {
+                    return;
+                };
+                self.open_context_menu(MenuTarget::PdfFont(kind), menu_below(rect));
+            }
+            // 「用编辑区的样式」勾选项。
+            DialogPart::PdfStyles => {
+                if let Some(dialog) = &mut self.overlays.form_dialog {
+                    dialog.pdf_editor_styles = !dialog.pdf_editor_styles;
                 }
             }
             DialogPart::Change if connecting => self.pick(crate::app::Pick::KeyFile),

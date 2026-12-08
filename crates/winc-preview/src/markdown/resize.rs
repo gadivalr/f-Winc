@@ -1,4 +1,4 @@
-//! 改写图片原文中写明的大小：`![alt](src)` 改为带宽度的 `<img>`，`<img>` 改写宽度属性。
+//! 改写图片原文中写明的大小，或把独立图片写成居中 HTML 段落。
 
 use std::ops::Range;
 
@@ -34,6 +34,31 @@ pub fn resize(
 
 /// 改写 `![alt](src "title")`：写宽度时改为 `<img>`，去掉大小时只去掉替代文字末尾的 `|W`。
 fn markdown(text: &str, width: Option<Width>) -> Option<(Range<usize>, String)> {
+    let image = markdown_image(text)?;
+    let raw_alt = alt_source(&text[image.range.clone()])?;
+    let width = match width {
+        Some(width) => width,
+        None => {
+            let (kept, ..) = split_alt_size(&text[raw_alt.clone()])?;
+            return Some((raw_alt.start..raw_alt.end, kept.to_owned()));
+        }
+    };
+    let alt = split_alt_size(&image.alt).map_or(image.alt.as_str(), |(alt, ..)| alt);
+    let mut out = image_tag(&image, alt, Some(width), None);
+    out.push('>');
+    Some((image.range, out))
+}
+
+/// 单张 Markdown 图片的已解析内容。
+struct MarkdownImage {
+    range: Range<usize>,
+    src: String,
+    title: String,
+    alt: String,
+}
+
+/// 解析 `text` 开头的 Markdown 图片。
+fn markdown_image(text: &str) -> Option<MarkdownImage> {
     let (mut alt, mut range, mut found) = (String::new(), 0..0, None);
     let input = super::emphasis::Input::new(text);
     for (event, at) in input.events() {
@@ -51,25 +76,237 @@ fn markdown(text: &str, width: Option<Width>) -> Option<(Range<usize>, String)> 
         }
     }
     let (src, title) = found?;
-    let raw_alt = alt_source(&text[range.clone()])?;
-    let width = match width {
-        Some(width) => width,
-        None => {
-            let (kept, ..) = split_alt_size(&text[raw_alt.clone()])?;
-            return Some((raw_alt.start..raw_alt.end, kept.to_owned()));
+    Some(MarkdownImage {
+        range,
+        src,
+        title,
+        alt,
+    })
+}
+
+/// 独立图片所在的块：`<figure>` 包装、图片和图注。
+struct Figure {
+    /// 要改写的范围（相对块）。
+    range: Range<usize>,
+    /// `<figure>` 开始标签；没有时为空串。
+    open: String,
+    /// 图片。
+    image: FigureImage,
+    /// 图注的文字；没有图注时为 `None`。
+    caption: Option<String>,
+    /// 图片（或图注）之后、块末尾的文字。
+    after: String,
+}
+
+/// 块中的图片。
+enum FigureImage {
+    /// Markdown 图片 `![alt](src "title")`。
+    Markdown(MarkdownImage),
+    /// HTML 标签 `<img …>`。
+    Html(String),
+}
+
+impl Figure {
+    /// 图片的 HTML 标签：Markdown 图片改写成 `<img>`，写明的大小写成属性。
+    fn tag(&self) -> String {
+        match &self.image {
+            FigureImage::Markdown(image) => {
+                let (alt, width, height) = split_alt_size(&image.alt)
+                    .map(|(alt, width, height)| (alt, Some(width), height))
+                    .unwrap_or((image.alt.as_str(), None, None));
+                let mut tag = image_tag(image, alt, width.map(Width::Px), height);
+                tag.push('>');
+                tag
+            }
+            FigureImage::Html(tag) => tag.clone(),
         }
+    }
+
+    /// 按开始标签 `open` 和图注 `caption` 重写块中的文字。
+    ///
+    /// 图注为 `None` 时不写图注；开始标签为空时用 `<figure>`。
+    fn rebuild(&self, open: &str, caption: Option<&str>) -> String {
+        let mut out = String::new();
+        out.push_str(if open.is_empty() { "<figure>" } else { open });
+        out.push_str("\n  ");
+        out.push_str(&self.tag());
+        if let Some(caption) = caption {
+            out.push_str("\n  <figcaption>");
+            out.push_str(caption);
+            out.push_str("</figcaption>");
+        }
+        out.push_str("\n</figure>");
+        if !self.after.trim().is_empty() {
+            out.push_str(if self.after.starts_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            });
+        }
+        out.push_str(&self.after);
+        out
+    }
+}
+
+/// 解析块中的独立图片：块以图片或 `<figure>` 开头。
+fn parse_figure(text: &str) -> Option<Figure> {
+    // `<figure …>` 包装的块。
+    if let Some(open_end) = figure_open_end(text) {
+        let open = text[..open_end].to_owned();
+        let close = close_tag(text, "figure", open_end);
+        let inner_end = close.unwrap_or(text.len());
+        let inner = &text[open_end..inner_end];
+        let image = img_tags(inner).next()?;
+        let range = 0..inner_end;
+        return Some(Figure {
+            range,
+            open,
+            image: FigureImage::Html(inner[image].to_owned()),
+            caption: figcaption_text(inner),
+            after: text[inner_end..].to_owned(),
+        });
+    }
+    // 独立图片：Markdown 或 HTML。
+    if text.starts_with("![") {
+        let image = markdown_image(text)?;
+        let range = image.range.clone();
+        return Some(Figure {
+            range: range.clone(),
+            open: String::new(),
+            image: FigureImage::Markdown(image),
+            caption: None,
+            after: text[range.end..].to_owned(),
+        });
+    }
+    let range = img_tags(text).next().filter(|range| range.start == 0)?;
+    Some(Figure {
+        range: range.clone(),
+        open: String::new(),
+        image: FigureImage::Html(text[range.clone()].to_owned()),
+        caption: None,
+        after: text[range.end..].to_owned(),
+    })
+}
+
+/// 把块中的独立图片写成居中块；其后的文字原样保留。
+///
+/// 图片包在 `<figure align="center">` 中，已有图注时一并保留。
+pub fn center(text: &str) -> Option<(Range<usize>, String)> {
+    let figure = parse_figure(text)?;
+    let open = if figure.open.is_empty() {
+        "<figure align=\"center\">".to_owned()
+    } else {
+        // 已经居中时不再改写。
+        if align_of(&figure.open).is_some_and(|align| align.eq_ignore_ascii_case("center")) {
+            return None;
+        }
+        with_align(&figure.open, "center")
     };
-    let alt = split_alt_size(&alt).map_or(alt.as_str(), |(alt, ..)| alt);
+    let new = figure.rebuild(&open, figure.caption.as_deref());
+    Some((figure.range, new))
+}
+
+/// 给块中的独立图片加上图注：包在 `<figure>` 中，其中 `<figcaption>` 为空。
+///
+/// 返回要替换的字节范围（相对块）、新文字和光标在新文字中的字符位置。已有图注时返回
+/// `None`。
+pub fn caption(text: &str) -> Option<(Range<usize>, String, usize)> {
+    let figure = parse_figure(text)?;
+    // 已有图注时不改写。
+    if figure.caption.is_some() {
+        return None;
+    }
+    let open = if figure.open.is_empty() {
+        "<figure>".to_owned()
+    } else {
+        figure.open.clone()
+    };
+    let new = figure.rebuild(&open, Some(""));
+    // 光标停在图注的两个标签之间。
+    let at = new.find("<figcaption>")? + "<figcaption>".len();
+    let cursor = new[..at].chars().count();
+    Some((figure.range, new, cursor))
+}
+
+/// 返回 `text` 开头 `<figure …>` 标签的结束位置（含 `>`）；没有时为 `None`。
+fn figure_open_end(text: &str) -> Option<usize> {
+    let lower = text.to_ascii_lowercase();
+    let rest = lower.strip_prefix("<figure")?;
+    if !rest.starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/') {
+        return None;
+    }
+    super::html::tag_end(text, "<figure".len())
+}
+
+/// 返回 `text` 中 `</name>` 标签的结束位置（不含该标签时为 `None`）。
+fn close_tag(text: &str, name: &str, from: usize) -> Option<usize> {
+    let lower = text.to_ascii_lowercase();
+    let tag = format!("</{name}");
+    let at = lower[from..].find(&tag)? + from;
+    let end = lower[at..].find('>')? + at + 1;
+    Some(end)
+}
+
+/// 返回 `text` 中第一个 `<figcaption …>` 标签里的文字；没有时为 `None`。
+fn figcaption_text(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let at = lower.find("<figcaption")?;
+    let open_end = super::html::tag_end(text, at)?;
+    let close = close_tag(text, "figcaption", open_end)?;
+    let inner = &text[open_end..close - "</figcaption>".len()];
+    Some(inner.trim().to_owned())
+}
+
+/// 返回 `<figure …>` 开始标签中 `align` 属性的值；没有时为 `None`。
+fn align_of(open: &str) -> Option<String> {
+    let inner = open
+        .strip_prefix("<figure")
+        .and_then(|rest| rest.strip_suffix('>'))?;
+    attributes(inner)
+        .into_iter()
+        .find(|attr| attr.name.eq_ignore_ascii_case("align"))
+        .and_then(|attr| attr.value)
+}
+
+/// 给 `<figure …>` 开始标签加上或改写 `align` 属性，其他属性保留。
+fn with_align(open: &str, align: &str) -> String {
+    let inner = open
+        .strip_prefix("<figure")
+        .and_then(|rest| rest.strip_suffix('>'))
+        .unwrap_or_default();
+    let mut kept = String::new();
+    for attr in attributes(inner) {
+        if attr.name.eq_ignore_ascii_case("align") {
+            continue;
+        }
+        kept.push(' ');
+        kept.push_str(attr.raw.trim());
+    }
+    format!("<figure{kept} align=\"{align}\">")
+}
+
+/// 按 HTML 属性规则转义图片地址和替代文字。
+fn image_tag(
+    image: &MarkdownImage,
+    alt: &str,
+    width: Option<Width>,
+    height: Option<u32>,
+) -> String {
     let mut out = format!(
         "<img src=\"{}\" alt=\"{}\"",
-        html_attr(&src),
+        html_attr(&image.src),
         html_attr(alt)
     );
-    if !title.is_empty() {
-        out.push_str(&format!(" title=\"{}\"", html_attr(&title)));
+    if !image.title.is_empty() {
+        out.push_str(&format!(" title=\"{}\"", html_attr(&image.title)));
     }
-    out.push_str(&format!(" width=\"{}\">", value(width)));
-    Some((range, out))
+    if let Some(width) = width {
+        out.push_str(&format!(" width=\"{}\"", value(width)));
+    }
+    if let Some(height) = height {
+        out.push_str(&format!(" height=\"{height}\""));
+    }
+    out
 }
 
 /// 返回 `![alt](…)` 中替代文字的字节范围。

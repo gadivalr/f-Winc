@@ -98,6 +98,7 @@ impl Builder<'_> {
                     height: style.1.or_else(|| attr("height").and_then(|v| pixels(&v))),
                     zoom: style.2,
                     dark: dark.take(),
+                    caption: None,
                 };
                 // HTML 块中的图片记录各自 `<img` 的位置。
                 let at = match block {
@@ -274,10 +275,47 @@ impl Builder<'_> {
                     self.styles.pop();
                 }
             }
+            ("figure", false) if block => self.push_align(tag, false),
+            ("figure", true) if block => {
+                self.aligns.pop();
+            }
+            // 图注：其后的文字收进 `caption`，结束时挂到最近一张图片上。
+            ("figcaption", false) if block => {
+                self.finish_html_leaf();
+                self.caption = Some(String::new());
+            }
+            ("figcaption", true) if block => {
+                self.finish_html_leaf();
+                self.attach_caption();
+            }
             _ => {}
         }
     }
 
+    /// 把刚收集的 `<figcaption>` 文字挂到当前容器里最近一张图片上（见 [`Builder::caption`]）。
+    fn attach_caption(&mut self) {
+        let Some(text) = self.caption.take().filter(|t| !t.trim().is_empty()) else {
+            return;
+        };
+        let text = text.trim().to_owned();
+        let blocks = match self.stack.last_mut() {
+            Some(
+                Container::Quote(_, blocks)
+                | Container::Item(_, blocks)
+                | Container::Footnote(_, blocks)
+                | Container::Details(_, _, blocks),
+            ) => blocks,
+            _ => &mut self.root,
+        };
+        for block in blocks.iter_mut().rev() {
+            if let Block::Paragraph(inline) = block
+                && let Some(image) = inline.images.last_mut()
+            {
+                image.caption = Some(text);
+                return;
+            }
+        }
+    }
     /// 进入 HTML 标签 `tag` 后内容的对齐：取 `align` 属性，`center` 标签总是居中。
     ///
     /// 没有写 `align` 属性时沿用外层的对齐。

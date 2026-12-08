@@ -37,6 +37,7 @@ impl Action {
             | SaveWithoutFormatting
             | SaveAs
             | SaveAll
+            | ExportPdf
             | CloseTab
             | CloseOtherTabs
             | CloseAllTabs

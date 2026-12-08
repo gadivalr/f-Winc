@@ -56,6 +56,8 @@ pub enum Action {
     SaveAs,
     /// 依次保存所有有未保存修改的文档，未命名的逐个选择保存位置。
     SaveAll,
+    /// 把当前文档导出为 PDF（与预览的排版一样）。
+    ExportPdf,
     CloseTab,
     CloseOtherTabs,
     CloseAllTabs,

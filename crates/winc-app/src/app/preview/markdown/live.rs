@@ -36,6 +36,12 @@ impl App {
     /// 其余的键返回 `false`，交给编辑区按普通编辑处理（输入、删除、←→、⌘↑↓ 等都作用于文档）。
     pub(super) fn live_key(&mut self, key: &Key, cmd: bool, area: cpui_render::Rect) -> bool {
         self.parse_markdown_inline();
+        // 退出编辑（Esc）：光标和光标所在块的原文一起收起，整篇按排版结果显示；公式的原文框
+        // 随之消失。再次点击或按键回到编辑（下面的 `start_live_editing`）。
+        if *key == Key::Named(NamedKey::Escape) && !cmd {
+            return self.live_rest();
+        }
+        self.start_live_editing();
         // macOS 上 ⌘← / ⌘→ 与 Home / End 相同，移到显示行的开头、末尾。
         if cfg!(target_os = "macos") && cmd && !self.pointer.modifiers.alt_key() {
             match key {
@@ -111,6 +117,25 @@ impl App {
             _ => return false,
         };
         self.live_vertical(down, by);
+        true
+    }
+
+    /// 退出可编辑预览的编辑状态（Esc）：隐藏光标，光标所在块的原文（公式的 LaTeX 源文、
+    /// 代码块等）收起，整篇按排版结果显示。
+    ///
+    /// 文档仍然可以编辑，再次点击或按键即回到编辑；只读的文档本来就不进入这个状态
+    /// （[`App::markdown_live`] 为假）。
+    pub(in crate::app) fn live_rest(&mut self) -> bool {
+        self.preview.markdown.editing = None;
+        self.preview.markdown.goal = None;
+        self.preview.markdown.line_end = None;
+        self.preview.markdown.selection = None;
+        self.ime.preedit.clear();
+        if let Some(doc) = self.editor.active_mut() {
+            doc.goal_cell = None;
+            doc.selection = winc_core::Selection::point(doc.selection.head);
+        }
+        self.request_redraw();
         true
     }
 

@@ -299,7 +299,8 @@ fn tree_sort_order_setting_resorts_open_file_tree_and_resets_to_name() {
 }
 
 /// 排除的条目：设置页填写的规则替换默认名单，保存项目的 `.winc/config.json` 后追加其中的
-/// 规则；文件树和快速打开随即重新列出，恢复默认后回到默认名单。
+/// 规则；文件树和快速打开随即重新列出，恢复默认后回到默认名单。文件树始终隐藏点文件，
+/// 快速打开仍按配置列出。
 #[test]
 fn excluded_files_follow_the_setting_and_the_project_config() {
     let dir = sample_folder("files-exclude");
@@ -330,7 +331,7 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
         (rows, files)
     };
     let (rows, files) = listed(&mut app);
-    assert_eq!(rows, [".winc", "build", "src"]);
+    assert_eq!(rows, ["build", "src"]);
     assert_eq!(files, [".winc/config.json", "build/out.txt", "src/main.rs"]);
 
     app.open_settings();
@@ -344,7 +345,7 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
     let patterns = ["build", ".winc"].map(String::from);
     assert_eq!(app.config.files_exclude.as_deref(), Some(&patterns[..]));
     let (rows, files) = listed(&mut app);
-    assert_eq!(rows, [".git", "src"]);
+    assert_eq!(rows, ["src"]);
     assert_eq!(files, [".git/HEAD", "src/main.rs"]);
 
     app.close_settings();
@@ -356,14 +357,14 @@ fn excluded_files_follow_the_setting_and_the_project_config() {
     assert!(app.save_document(config, None));
     // 打开过的配置文件仍作为最近打开的文件列出。
     let (rows, files) = listed(&mut app);
-    assert_eq!(rows, [".git"]);
+    assert!(rows.is_empty());
     assert_eq!(files, [".git/HEAD", ".winc/config.json"]);
 
     app.settings_reset(Setting::FilesExclude);
     assert_eq!(app.config.files_exclude, None);
     let (rows, files) = listed(&mut app);
-    // 打开配置文件时展开了 `.winc`。
-    assert_eq!(rows, [".winc", "config.json", "build"]);
+    // 配置可以直接打开，但隐藏目录不会因此出现在文件树中。
+    assert_eq!(rows, ["build"]);
     assert_eq!(files, [".winc/config.json", "build/out.txt"]);
 
     let _ = std::fs::remove_dir_all(&dir);

@@ -144,6 +144,7 @@ impl App {
                 }
                 MenuCommand::SelectAll => self.markdown_select_all(),
                 MenuCommand::RevealSource => self.reveal_markdown_source(),
+                MenuCommand::ExportPdf => self.export_active_pdf(),
                 MenuCommand::TextWidth(i) => {
                     if let Some(&width) = winc_config::TextWidth::ALL.get(i) {
                         self.set_text_width(width);
@@ -156,6 +157,8 @@ impl App {
                     self.live_table_tool(op);
                 }
                 MenuCommand::ImageWidth(percent) => self.resize_image_to(percent),
+                MenuCommand::CenterImage => self.center_image(),
+                MenuCommand::CaptionImage => self.caption_image(),
                 MenuCommand::PastePlain => self.paste_plain(),
                 MenuCommand::OpenImage => {
                     if let Some(path) = self.preview.markdown.menu_picture.take() {
@@ -534,6 +537,15 @@ impl App {
                 }
                 _ => {}
             },
+            MenuTarget::PdfFont(kind) => match command {
+                MenuCommand::PdfFontDefault => self.pdf_choose_font(kind, None),
+                MenuCommand::PdfFont(i) => {
+                    if let Some(family) = cpui_render::installed_fonts().get(i) {
+                        self.pdf_choose_font(kind, Some(&family.name));
+                    }
+                }
+                _ => {}
+            },
             MenuTarget::Tool(task, id) => {
                 self.settings_choose_tool(tool_setting(task, id), command)
             }
@@ -854,6 +866,7 @@ impl App {
             MenuCommand::RemoveBookmark => self.set_bookmark(false),
             MenuCommand::ListBookmarks => self.list_bookmarks(),
             MenuCommand::CopyReference => self.copy_reference(false),
+            MenuCommand::ExportPdf => self.export_pdf_dialog(id),
             _ => {}
         }
     }

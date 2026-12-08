@@ -15,7 +15,7 @@ use winc_core::Lines;
 use winc_editor::{DocumentId, PreviewKind, PreviewMode};
 use winc_i18n::t;
 use winc_preview::epub::TocEntry;
-use winc_preview::image::{self, Picture, Pixels};
+use winc_preview::image::{self, Picture};
 use winc_preview::latex::LineMap;
 use winc_preview::markdown::{self, Markdown};
 use winc_preview::svg;
@@ -73,7 +73,7 @@ enum Done {
     /// 图片（解析后的本地路径）、读取结果。
     Loaded(PathBuf, Result<Arc<Picture>, String>),
     /// 图片、按显示大小（物理像素）绘制的像素。
-    Drawn(PathBuf, Arc<Pixels>),
+    Drawn(PathBuf, Arc<winc_typeset::ImagePixels>),
     /// 图片、未能绘制的大小（物理像素）：重新读取图片失败。
     Undrawn(PathBuf, (u32, u32)),
 }
@@ -122,6 +122,11 @@ pub(crate) struct LiveLeaf {
 /// 只重新解析改动所在的块（估算的耗时同样不超过该预算），做不到时在后台解析全文，解析完成
 /// 之前按上一版的结构显示。
 pub(in crate::app) const INLINE_PARSE: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// 尚无解析耗时记录时，首帧直接解析的小型 Markdown 上限（字节）。
+///
+/// 小笔记不必先显示空白再等待后台结果；大文档仍交给后台，之后按实际耗时决定是否就地解析。
+const INITIAL_INLINE_BYTES: usize = 16 * 1024;
 
 /// 返回在 [`INLINE_PARSE`] 内能重新解析的字节数：按上一次解析全文的用时 `cost` 与原文长度
 /// `len`（字节）成比例估算。
@@ -751,15 +756,20 @@ impl App {
 
     /// 可编辑的预览中解析结果落后于文字时，在界面线程上解析最新的文字，返回是否已解析。
     ///
-    /// 只在耗时不超过 [`INLINE_PARSE`] 时进行：改动只涉及几个块时只重新解析这些块，否则在上一次
-    /// 解析不超过该预算时解析全文。输入、点击、移动光标之后的排版和按键处理都依据当前文字的
-    /// 结构，不显示按上一版结构推算的中间帧。正在后台解析的旧版本作废。
+    /// 已知耗时不超过 [`INLINE_PARSE`] 时解析全文，或只解析改动所在的块。尚未解析的小笔记按
+    /// [`INITIAL_INLINE_BYTES`] 限制，在首帧准备好内容（只读和分栏预览同样适用），避免空白帧。
+    /// 输入后的排版和按键处理依据最新结构；正在后台解析的旧版本作废。
     pub(crate) fn parse_markdown_inline(&mut self) -> bool {
-        if !self.markdown_live() {
+        let initial = self.preview.markdown.parsed.is_none()
+            && shown_area(self).is_some()
+            && self.editor.active().is_some_and(|doc| {
+                doc.reading.is_none() && doc.preview_kind() == Some(PreviewKind::Markdown)
+            });
+        if !self.markdown_live() && !initial {
             return false;
         }
         let soft_breaks = self.markdown_soft_breaks();
-        let Some(doc) = self.editor.active() else {
+        let Some(doc) = self.editor.active().filter(|doc| !doc.is_pending()) else {
             return false;
         };
         let (id, revision) = (doc.id, doc.revision);
@@ -788,7 +798,12 @@ impl App {
             md.checked = Some(revision);
             return true;
         }
-        if md.cost.is_none_or(|c| c > INLINE_PARSE) {
+        if md
+            .cost
+            .map_or(rope.len_bytes() > INITIAL_INLINE_BYTES, |c| {
+                c > INLINE_PARSE
+            })
+        {
             return false;
         }
         let started = std::time::Instant::now();
@@ -947,7 +962,8 @@ impl App {
     ///
     /// ↑↓ 滚动一小段，`PageUp` / `PageDown`、空格（加 ⇧ 向上）滚动一屏，Home / End、
     /// ⌘↑ / ⌘↓ 滚动到开头、末尾；Esc 清除选区。分栏时在预览上输入、回车、删除：焦点回到
-    /// 左侧的文字，按普通编辑处理。可编辑的预览中按键作用于文档，见 [`App::live_key`]。
+    /// 左侧的文字，按普通编辑处理。可编辑的预览中按键作用于文档，Esc 退出编辑、收起原文，
+    /// 见 [`App::live_key`]。
     pub(in crate::app) fn markdown_key(&mut self, key: &Key, cmd: bool) -> bool {
         let Some(area) = shown_area(self) else {
             return false;
@@ -1033,6 +1049,13 @@ impl App {
                 .editor
                 .active()
                 .is_some_and(|d| d.edits_text() && d.readonly_reason().is_none())
+    }
+
+    /// 当前标签能否导出为 PDF：只有 Markdown 文档可以；大文件的原文不在内存中，不能排版。
+    pub(in crate::app) fn markdown_exportable(&self) -> bool {
+        self.editor
+            .active()
+            .is_some_and(|doc| doc.preview_kind() == Some(winc_editor::PreviewKind::Markdown))
     }
 
     /// 重排后开始过渡动画（见 [`BlockMotion`]）。

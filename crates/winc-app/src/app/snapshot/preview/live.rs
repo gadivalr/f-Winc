@@ -292,12 +292,15 @@ fn enter_in_the_preview_continues_lists_and_splits_paragraphs() {
 /// 可以编辑（`$$…$$` 和语言为 math 的围栏代码块都是如此）。
 #[test]
 fn clicking_a_block_formula_puts_the_caret_in_its_source() {
+    use winit::keyboard::{Key, NamedKey};
+
     for (name, formula) in [
         ("md-math-dollars", "$$\nx^2 + y^2 = z^2\n$$"),
         ("md-math-fence", "```math\nx^2 + y^2 = z^2\n```"),
     ] {
         let text = format!("前文\n\n{formula}\n\n后文\n");
         let (mut app, dir) = live_doc(name, &text);
+        let resting_height = app.preview.markdown.layout.as_ref().unwrap().height;
         let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
         let at = |c: &str| shown[..shown.find(c).unwrap()].chars().count();
         let (above, below) = (point_of(&app, at("前文")), point_of(&app, at("后文")));
@@ -324,6 +327,36 @@ fn clicking_a_block_formula_puts_the_caret_in_its_source() {
         // 光标在公式里：公式显示原文，可以直接编辑。
         let shown = crate::app::preview::markdown::laid::full_text(&app).unwrap();
         assert!(shown.contains("x^2 + y^2 = z^2"), "{name}: {shown}");
+        assert!(app.preview.markdown.layout.as_ref().unwrap().live.is_some());
+
+        // Esc 只收起公式的原文，不插入段落，也不移动文档中的光标。
+        let selection = app.editor.active().unwrap().selection;
+        let revision = app.editor.active().unwrap().revision;
+        assert!(app.markdown_key(&Key::Named(NamedKey::Escape), false));
+        settle(&mut app);
+        assert!(!app.live_caret_shown());
+        // 查找/复制用的 full_text 保留公式原文；检查实际排版已退出原文模式并恢复阅读高度。
+        let laid = app.preview.markdown.layout.as_ref().unwrap();
+        assert!(laid.live.is_none());
+        assert_eq!(laid.height, resting_height);
+        assert_eq!(doc_text(&app), text);
+        assert_eq!(app.editor.active().unwrap().selection, selection);
+        assert_eq!(app.editor.active().unwrap().revision, revision);
+
+        // 同一个文档锁定后，公式和正文都不能通过编辑命令改写；解锁后恢复编辑。
+        let id = app.editor.active().unwrap().id;
+        app.set_read_only(id, true);
+        settle(&mut app);
+        assert!(!app.markdown_live());
+        app.run(winc_editor::Command::Insert("blocked".into()));
+        app.run(winc_editor::Command::Paste("blocked".into()));
+        assert_eq!(doc_text(&app), text);
+        assert_eq!(app.editor.active().unwrap().revision, revision);
+        app.set_read_only(id, false);
+        settle(&mut app);
+        assert!(app.markdown_live());
+        app.run(winc_editor::Command::Insert("editable".into()));
+        assert_ne!(doc_text(&app), text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

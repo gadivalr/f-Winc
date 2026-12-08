@@ -20,6 +20,7 @@ winc-editor.workspace = true
 winc-lsp.workspace = true
 winc-preview.workspace = true
 winc-typeset.workspace = true
+winc-pdf.workspace = true
 winc-vim.workspace = true
 winc-pty.workspace = true
 winc-i18n.workspace = true

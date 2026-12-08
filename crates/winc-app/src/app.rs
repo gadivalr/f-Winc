@@ -61,11 +61,11 @@ pub(crate) use input::context_menu::{
 pub use input::context_menu::{ContextMenu, MenuButton, MenuCommand};
 pub use input::palette::palette;
 pub(crate) use lifecycle::alert::{AlertButton, AlertKey, AlertPart, AlertParts, InAppAlert};
-pub(crate) use lifecycle::appearance::font_set;
 use lifecycle::appearance::{
     editor_font_weight, font_specs, forced_theme, terminal_font_weight, ui_font_weight,
     unusable_font,
 };
+pub(crate) use lifecycle::appearance::{font_set, math_font_kind, math_specs};
 pub(crate) use lifecycle::backup::{
     Prepared, prepare_restore, restore_at_launch, restore_prepared,
 };
@@ -282,6 +282,14 @@ pub enum UserEvent {
     ShowHex(DocumentId),
     /// 后台完成了一张图片的解码，或一个 SVG 的绘制。
     ImageReady,
+    /// 后台已把文档导出为 PDF：保存的路径，或失败的原因，以及页面预览（仅 Linux）。
+    PdfExported(
+        PathBuf,
+        Option<String>,
+        Option<Vec<winc_preview::image::Pixels>>,
+    ),
+    /// 后台已渲染好 PDF 的页面预览（仅 Linux），供打开导出对话框时显示。
+    PdfPreviewsReady(Option<Vec<winc_preview::image::Pixels>>),
     /// 粘贴到文件树中的文件已在后台复制完成：复制好的新路径、失败的原因（没有失败时为 `None`），
     /// 以及这次复制。
     Pasted(Vec<PathBuf>, Option<String>, Arc<winc_editor::Copying>),
@@ -860,6 +868,8 @@ pub struct App {
     pub(crate) caches: editor::EditorCaches,
     /// 各类预览的状态：图片、表格、分栏、Markdown 与 PDF。
     pub(crate) preview: preview::PreviewState,
+    /// Vistas previas renderizadas de las páginas del PDF recién exportado (solo Linux).
+    pub(crate) pdf_page_previews: Option<Vec<winc_preview::image::Pixels>>,
     /// 界面各处出现、消失与折叠的过渡动画。
     pub(crate) motion: animation::Motions,
     /// 更新日志的状态：待显示的更新提示、所在的标签和要显示的版本范围。

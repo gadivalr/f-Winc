@@ -264,6 +264,18 @@ impl App {
             }
             target => target,
         };
+        // LaTeX 预览上双击：跳到对应的源码行（与 Ctrl+单击相同，但不用按修饰键）。
+        if self.latex_pdf().is_some()
+            && self.preview.pdf.area.contains(x, y)
+            && !matches!(
+                target,
+                Target::PdfThumb(_) | Target::PdfTool(_) | Target::Scrollbar(..)
+            )
+            && self.click_count(x, y) >= 2
+        {
+            self.latex_source_at(x, y);
+            return;
+        }
         let keeps_preview = matches!(
             target,
             Target::MarkdownText(_)

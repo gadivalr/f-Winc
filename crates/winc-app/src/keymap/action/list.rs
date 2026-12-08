@@ -65,6 +65,7 @@ pub const ACTIONS: &[Action] = {
         SaveWithoutFormatting,
         SaveAs,
         SaveAll,
+        ExportPdf,
         CloseTab,
         CloseOtherTabs,
         CloseAllTabs,

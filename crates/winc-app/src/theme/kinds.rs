@@ -155,7 +155,8 @@ pub fn file_kind(name: &str) -> (FileGlyph, [u32; 2]) {
     };
     let known = by_extension(ext).or_else(|| by_language(name));
     // 许可证、README 这类按名字认的文档：扩展名说明不了是什么时才按名字认，`copying.rs` 仍是代码。
-    let documentish = known.is_none_or(|(glyph, _)| matches!(glyph, Text | Markdown));
+    // Markdown 用通用的文件图标（不再画 `#`），但仍是按名字认文档的扩展名。
+    let documentish = known.is_none_or(|(glyph, _)| matches!(glyph, Text | Markdown | Plain));
     if documentish && let Some(kind) = document_kind(stem) {
         return kind;
     }
@@ -288,7 +289,8 @@ fn by_extension(ext: &str) -> Option<(FileGlyph, [u32; 2])> {
         | "pkl" | "pickle" => (Binary, YELLOW),
 
         // 文档。
-        "md" | "markdown" | "mdx" | "qmd" => (Markdown, DOC),
+        // Markdown 用通用的文件图标：不再画 `#`（文件树、标签和快速打开都一样）。
+        "md" | "markdown" | "mdx" | "qmd" => (Plain, PLAIN),
         "tex" | "ltx" | "sty" | "cls" | "dtx" => (Letters("TEX"), GREEN),
         "rst" | "adoc" | "asciidoc" | "org" | "bib" | "typ" => (Text, DOC),
         "txt" | "text" | "log" | "out" | "rtf" | "nfo" => (Text, GREY),

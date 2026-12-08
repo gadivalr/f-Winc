@@ -38,7 +38,8 @@ pub struct Palette {
     // 底色
     /// 窗口底色：侧栏、编辑区两张卡片四周和之间的留白，以及状态栏。
     pub frame_bg: Color,
-    /// 侧栏卡片的底色；所有配色里都与编辑区相同。
+    /// 侧栏和标签栏的底色：窗口的“框”比编辑区深一档，两侧连成一片；编辑区的标签用
+    /// [`Self::editor_bg`] 与下方的正文相接。
     pub sidebar_bg: Color,
     /// 编辑区卡片的底色，代码和差异都画在此颜色上。
     pub editor_bg: Color,
@@ -412,7 +413,9 @@ impl Palette {
         Palette {
             dark,
             frame_bg: t.frame,
-            sidebar_bg: t.card,
+            // 侧栏与标签栏连成同一片，比编辑区深一档：当前标签用编辑区的底色，
+            // 与下方正文相接。
+            sidebar_bg: mix(t.card, t.frame, 0.6),
             editor_bg: t.card,
             popup_bg: t.popup,
             tab_fill,
@@ -620,6 +623,9 @@ pub const TERMINAL_FONT: FontKind = FontKind::Custom(0);
 
 /// Markdown 预览正文的字体种类：注册的第二组字体。
 pub const PROSE_FONT: FontKind = FontKind::Custom(1);
+
+/// 自定义公式字体：注册的第三组字体。
+pub const MATH_FONT: FontKind = FontKind::Custom(2);
 
 /// 运行期的字号和行高（逻辑像素）。
 ///

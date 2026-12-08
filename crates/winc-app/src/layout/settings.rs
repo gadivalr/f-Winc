@@ -193,6 +193,8 @@ pub enum Setting {
     SplitPreviewPosition,
     /// Markdown 预览正文的字体（`markdown.font`）。
     MarkdownFont,
+    /// Markdown 公式的字体（`markdown.mathFont`）。
+    MarkdownMathFont,
     /// Markdown 预览正文的字号（`markdown.size`）。
     MarkdownSize,
     /// Markdown 预览显示行号（`markdown.lineNumbers`）。
@@ -525,6 +527,7 @@ impl Setting {
             S::TextWidth => "markdown.textWidth",
             S::SplitPreviewPosition => "markdown.splitPreviewPosition",
             S::MarkdownFont => "markdown.font",
+            S::MarkdownMathFont => "markdown.mathFont",
             S::MarkdownSize => "markdown.size",
             S::MarkdownLineNumbers => "markdown.lineNumbers",
             S::MarkdownStrictBreaks => "markdown.strictLineBreaks",
@@ -698,6 +701,7 @@ impl Setting {
             Setting::TextWidth => t!("settings-text-width"),
             Setting::SplitPreviewPosition => t!("settings-split-preview-position"),
             Setting::MarkdownFont => t!("settings-markdown-font"),
+            Setting::MarkdownMathFont => t!("settings-markdown-math-font"),
             Setting::MarkdownSize => t!("settings-markdown-size"),
             Setting::MarkdownLineNumbers => t!("settings-markdown-line-numbers"),
             Setting::MarkdownStrictBreaks => t!("settings-markdown-strict-breaks"),
@@ -885,6 +889,7 @@ impl Setting {
             Setting::SmoothCaret => Some(t!("settings-smooth-caret-desc")),
             Setting::TextWidth => Some(t!("settings-text-width-desc")),
             Setting::SplitPreviewPosition => Some(t!("settings-split-preview-position-desc")),
+            Setting::MarkdownMathFont => Some(t!("settings-markdown-math-font-desc")),
             Setting::MarkdownLineNumbers => Some(t!("settings-markdown-line-numbers-desc")),
             Setting::MarkdownStrictBreaks => Some(t!("settings-markdown-strict-breaks-desc")),
             Setting::MarkdownOutline => Some(t!("settings-markdown-outline-desc")),

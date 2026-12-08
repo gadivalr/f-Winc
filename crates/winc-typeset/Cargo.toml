@@ -16,6 +16,18 @@ winc-syntax.workspace = true
 winc-core.workspace = true
 icu_segmenter.workspace = true
 winc-i18n.workspace = true
+# 公式字体的 MATH 表：数学常数、大运算符的纵向变体和字形轮廓。
+ttf-parser = "0.25"
+# 轮廓命令：MATH 表里的字形换成它画。
+zeno = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# 查询系统已有的字体缓存，不能在首条公式的绘制中遍历所有字体文件。
+fontconfig = "0.11"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+# 按家族名在系统字体里找文件（读 MATH 表用）。
+fontdb = "0.23"
 
 [lints]
 workspace = true

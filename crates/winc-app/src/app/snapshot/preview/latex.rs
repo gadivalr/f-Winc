@@ -250,6 +250,30 @@ fn compiled_pdfs_replace_the_reading_view() {
     assert!(crate::app::preview::markdown::shown_area(&app).is_none());
     assert!(matches!(&app.preview.pdf.pages, Some(Ok(pages)) if pages.len() == 2));
 
+    // 分栏时按住 ⌘ 在 PDF 正文上滚动：只缩放 PDF，不改字号与界面缩放。触控板手势
+    // （PixelDelta）同样：正文的目标在按住 ⌘ 时是 LatexSource，不能因此不缩放。
+    let (font, ui_zoom) = (app.config.editor_size, app.config.ui_zoom);
+    let area = app.preview.pdf.area;
+    app.on_mouse_move(area.x + area.w / 2.0, area.y + area.h / 2.0);
+    app.pointer.modifiers = command_modifiers();
+    app.on_wheel_event(
+        MouseScrollDelta::LineDelta(0.0, 1.0),
+        winit::event::TouchPhase::Moved,
+    );
+    assert_eq!(app.preview.pdf.zoom, 1.25);
+    app.on_wheel_event(
+        MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 192.0)),
+        winit::event::TouchPhase::Started,
+    );
+    assert_eq!(app.preview.pdf.zoom, 1.5);
+    app.pointer.modifiers = Default::default();
+    assert_eq!(
+        (app.config.editor_size, app.config.ui_zoom),
+        (font, ui_zoom)
+    );
+    assert!(app.zoom_pdf(None, None));
+    assert_eq!(app.preview.pdf.zoom, 1.0);
+
     // 出错时仍显示这次写出的 PDF；右上角写错误数，行号栏标出第 4 行，点击跳过去。
     assert_eq!(app.latex_status(), Some(("1 个错误".to_owned(), true)));
     assert_eq!(app.latex_problem_lines(id), [3]);

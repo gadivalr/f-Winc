@@ -471,7 +471,7 @@ fn markdown_images_render_one_size_at_a_time() {
     app.preview.markdown.images.insert(path.clone(), slot);
     // 拖动改变窗口大小：每帧需要一个新尺寸，正在绘制时不再提交，只有第一个在后台绘制。
     for width in 100..110 {
-        app.request_markdown_pixels(&path, (width, 50));
+        app.request_markdown_pixels(&path, (width, 50), 1.0);
     }
     let Some(ImageSlot::Ready { drawing, .. }) = app.preview.markdown.images.get(&path) else {
         panic!("图片不在");

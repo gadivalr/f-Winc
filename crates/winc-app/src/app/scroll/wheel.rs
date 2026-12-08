@@ -26,6 +26,12 @@ const WHEEL_LINES: u32 = 3;
 ///
 /// 取自调参：每格 3 行时加倍为 15 行，仍少于一屏的行数，连续转动时经过的内容不会整屏跳过。
 const FAST_WHEEL: f32 = 5.0;
+/// 触控板滚动的放大倍数（逻辑像素）：直接按位移滚动时一次手势走不远，放大到常见应用的手势滚动量级
+/// （调参值）。只在 Linux 等按轴值报告的系统上使用；Windows 与 macOS 的触控板系统已按速度缩放。
+#[cfg(not(any(windows, target_os = "macos")))]
+const TOUCHPAD_SCROLL_FACTOR: f32 = 2.5;
+#[cfg(any(windows, target_os = "macos"))]
+const TOUCHPAD_SCROLL_FACTOR: f32 = 1.0;
 
 /// 两次触控板滚动事件的间隔超过该值时视为新的手势（毫秒）。
 ///
@@ -207,7 +213,11 @@ impl App {
                 let speed = self.wheel_speed();
                 (x * step_x * speed, y * step_y * speed)
             }
-            MouseScrollDelta::PixelDelta(p) => (p.x as f32 / scale, p.y as f32 / scale),
+            // 触控板手势（`gesture`）按倍数放大；直接滚动（触摸拖动）保持手指与内容的 1:1。
+            MouseScrollDelta::PixelDelta(p) => {
+                let factor = if gesture { TOUCHPAD_SCROLL_FACTOR } else { 1.0 };
+                (p.x as f32 * factor / scale, p.y as f32 * factor / scale)
+            }
         };
         // 鼠标位于全屏查看的图上时，滚动用于平移或缩放图，不再传给被遮住的预览。
         if self.diagram_view_wheel(dx, dy) {

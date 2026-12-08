@@ -237,6 +237,32 @@ impl Item {
                 points: points.iter().map(|&(x, y)| (x + dx, y + dy)).collect(),
                 color: *color,
             },
+            Item::Rule {
+                rect: r,
+                color,
+                thickness,
+            } => Item::Rule {
+                rect: rect(r),
+                color: *color,
+                thickness: *thickness,
+            },
+            Item::Glyph {
+                rect: r,
+                x,
+                baseline,
+                path,
+                gid,
+                size,
+                color,
+            } => Item::Glyph {
+                rect: rect(r),
+                x: x + dx,
+                baseline: baseline + dy,
+                path: path.clone(),
+                gid: *gid,
+                size: *size,
+                color: *color,
+            },
         }
     }
 }

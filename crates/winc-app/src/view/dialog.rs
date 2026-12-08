@@ -130,6 +130,7 @@ fn draw_card(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         | FormKind::AddRepository => {
             return draw_question(app, frame, layout);
         }
+        FormKind::PdfExport(_) => return draw_pdf_export(app, frame, layout),
         FormKind::Clone(_) => return draw_clone(app, frame, layout),
         FormKind::Rebase(ref form) if form.message_only() => {
             return draw_reword(app, frame, layout);
@@ -411,6 +412,167 @@ fn draw_question(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
         _ => None,
     };
     if let Some(rect) = ring {
+        focus_outline(
+            frame,
+            rect.inset(-2.0, -2.0),
+            RADIUS_ROW + 2.0,
+            p.accent,
+            card,
+        );
+    }
+}
+
+/// 绘制导出 PDF 的对话框：标题行、纸张/字体/字号/栏宽/四边留白/页码九行输入框和底部按钮。
+fn draw_pdf_export(app: &mut App, frame: &mut Frame<'_>, layout: &DialogLayout) {
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
+    let Some(dialog) = &app.overlays.form_dialog else {
+        return;
+    };
+    let (hover, focus, plan) = (dialog.hover, dialog.focus, app.form_plan(dialog));
+    let editor_styles = dialog.pdf_editor_styles;
+    let card = layout.card;
+    frame.rounded(card, RADIUS_CARD, p.editor_bg);
+
+    let header = layout.header;
+    ui_text(
+        frame,
+        app,
+        header.x + SETTINGS_PAD,
+        header,
+        t!("pdf-export-title"),
+        p.text,
+        card,
+    );
+    let close = layout.close;
+    draw_button(
+        frame,
+        p,
+        close,
+        card,
+        hover == Some(DialogPart::Close),
+        false,
+    );
+    icons::close(frame, center(close), 7.0, p.text_muted, close);
+
+    // 纸张一栏用左右方向键切换；其余各栏是普通的输入框。
+    for (i, label) in [
+        t!("pdf-export-page-size"),
+        t!("pdf-export-font"),
+        t!("pdf-export-math-font"),
+        t!("pdf-export-font-size"),
+        t!("pdf-export-margin-top"),
+        t!("pdf-export-margin-bottom"),
+        t!("pdf-export-margin-left"),
+        t!("pdf-export-margin-right"),
+        t!("pdf-export-page-numbers"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(rect) = layout.labels.get(i) else {
+            break;
+        };
+        let w = frame.measure(Font::ui(app.fonts.ui), label);
+        ui_text(
+            frame,
+            app,
+            rect.right() - w,
+            *rect,
+            label,
+            p.text_muted,
+            card,
+        );
+    }
+    for (i, rect) in layout.pdf_fields.iter().enumerate() {
+        draw_field(
+            app,
+            frame,
+            *rect,
+            DialogPart::PdfField(i),
+            &plan,
+            if i == 1 || i == 2 {
+                t!("pdf-export-font-placeholder")
+            } else {
+                ""
+            },
+        );
+        if i == 0 || i == crate::app::git::form::PDF_PAGE_NUMBER_FIELD {
+            // 纸张与页码位置右边一对小箭头，提示可以用方向键切换。
+            icons::fold_files(
+                frame,
+                (rect.right() - 10.0, center(*rect).1),
+                false,
+                p.text_dim,
+                card,
+            );
+        }
+        // 字体输入框右端的按钮：列出已安装的字体。
+        if let Some(button) = layout.pdf_font_button(i) {
+            let on = hover == Some(DialogPart::PdfFontButton(i));
+            if on {
+                frame.rounded(button, RADIUS_ROW, p.hover);
+            }
+            icons::up_down(
+                frame,
+                (button.right() - 10.0, center(button).1),
+                p.text_dim,
+                card,
+            );
+        }
+    }
+    // 「用编辑区的样式」勾选项：不勾时是白底黑字的经典样式。
+    if let Some(&(_, row)) = layout.options.first() {
+        draw_check_option(
+            app,
+            frame,
+            row,
+            t!("pdf-export-editor-styles"),
+            editor_styles,
+        );
+    }
+    // Miniaturas de página de vista previa del PDF (solo Linux), se muestran al abrir el diálogo de exportación.
+    if let Some(thumb_rect) = layout.pdf_thumbnails {
+        if let Some(previews) = &app.pdf_page_previews {
+            let thumb_w = 80.0;
+            let thumb_h = 107.0;
+            let gap = 10.0;
+            let y = thumb_rect.y + (thumb_rect.h - thumb_h) / 2.0;
+            let mut x = thumb_rect.x;
+            for px in previews.iter() {
+                if x + thumb_w > thumb_rect.right() {
+                    break;
+                }
+                let thumb = Rect::new(x, y, thumb_w, thumb_h);
+                frame.pixels_scaled(thumb, px.width, px.height, &px.rgba, card);
+                x += thumb_w + gap;
+            }
+        }
+    }
+    draw_action(
+        app,
+        frame,
+        layout.cancel,
+        t!("common-cancel"),
+        false,
+        true,
+        hover,
+    );
+    draw_action(
+        app,
+        frame,
+        layout.confirm,
+        plan.confirm,
+        true,
+        plan.enabled,
+        hover,
+    );
+    if let DialogPart::Cancel | DialogPart::Confirm = focus {
+        let rect = if focus == DialogPart::Cancel {
+            layout.cancel
+        } else {
+            layout.confirm
+        };
         focus_outline(
             frame,
             rect.inset(-2.0, -2.0),
@@ -970,12 +1132,19 @@ fn draw_field(
         focused && part == problem_in && plan.problem.is_some(),
     );
     // 右端有选择按钮的输入框，文字让出按钮的位置。
-    let button = (app.dialog_layout().choose).filter(|_| part == DialogPart::Third);
+    let layout = app.dialog_layout();
+    let button = layout.choose.filter(|_| part == DialogPart::Third);
     let Some(mut dialog) = app.overlays.form_dialog.take() else {
         return;
     };
     let mut area = rect.inset(DIALOG_FIELD_INSET, 0.0);
     if let Some(button) = button {
+        area.w = (button.x - 8.0 - area.x).max(0.0);
+    }
+    // 字体输入框右端有列出字体的按钮，文字也让出位置。
+    if let DialogPart::PdfField(i) = part
+        && let Some(button) = layout.pdf_font_button(i)
+    {
         area.w = (button.x - 8.0 - area.x).max(0.0);
     }
     // 原因只写在一个输入框里（默认第一个），其余输入框留给输入的内容。
@@ -989,6 +1158,10 @@ fn draw_field(
     let field = match part {
         DialogPart::Second => &mut dialog.second,
         DialogPart::Third => &mut dialog.third,
+        DialogPart::PdfField(i) => match dialog.pdf_fields.get_mut(i) {
+            Some(field) => field,
+            None => &mut dialog.name,
+        },
         _ => &mut dialog.name,
     };
     let caret = draw_bar_field(app, frame, area, field, placeholder, focused);

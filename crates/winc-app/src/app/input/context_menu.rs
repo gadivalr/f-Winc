@@ -401,6 +401,11 @@ pub enum MenuCommand {
     Font(usize),
     /// 设置中字体菜单「后备字体」中的一项，参数同 [`MenuCommand::Font`]：加入或移出字体列表。
     FallbackFont(usize),
+    /// 导出 PDF 对话框中字体菜单的「与预览相同」。
+    PdfFontDefault,
+    /// 导出 PDF 对话框中字体菜单的一项，参数为 [`cpui_render::installed_fonts`] 中的序号（从 0
+    /// 起）；用的是正文还是公式的字体由菜单的目标决定。
+    PdfFont(usize),
     /// 设置中某种语言的格式化（修复）工具：自动选择。
     ToolAuto,
     /// 设置中某种语言的格式化（修复）工具：预设，参数为 `PRESETS` 中的序号（从 0 起）。
@@ -698,6 +703,12 @@ pub enum MenuCommand {
     ///
     /// 操作名与表格工具栏共用，见 `view::preview::markdown` 的 `table_tools`。
     Table(&'static str),
+    /// 把右键点击的独立图片居中。
+    CenterImage,
+    /// 给右键点击的独立图片加图注。
+    CaptionImage,
+    /// 把当前文档导出为 PDF。
+    ExportPdf,
     /// 把右键点击的图片的宽度改为正文宽度的百分比，0 表示去掉写明的大小。
     ImageWidth(u32),
     /// 可编辑的预览：粘贴为纯文本。
@@ -1038,6 +1049,10 @@ impl MenuCommand {
             MenuCommand::Font(i) | MenuCommand::FallbackFont(i) => cpui_render::installed_fonts()
                 .get(i)
                 .map_or("", |family| family.name.as_str()),
+            MenuCommand::PdfFontDefault => t!("pdf-export-font-default"),
+            MenuCommand::PdfFont(i) => cpui_render::installed_fonts()
+                .get(i)
+                .map_or("", |family| family.name.as_str()),
             MenuCommand::NewWindow => t!("cmd-new-window"),
             MenuCommand::MoreRecent => t!("workspace-recent-more"),
             MenuCommand::BackgroundChoose => t!("settings-background-choose"),
@@ -1047,6 +1062,9 @@ impl MenuCommand {
             MenuCommand::PastePlain => t!("menu-paste-plain"),
             MenuCommand::OpenImage => t!("menu-open-image"),
             MenuCommand::CopyImage => t!("menu-copy-image"),
+            MenuCommand::CenterImage => t!("menu-image-center"),
+            MenuCommand::CaptionImage => t!("menu-image-caption"),
+            MenuCommand::ExportPdf => t!("menu-export-pdf"),
             MenuCommand::CopyLinkText => t!("menu-copy-link-text"),
             MenuCommand::CopyLinkUrl => t!("menu-copy-link-url"),
             MenuCommand::ImageWidth(percent) => match percent {
@@ -1203,6 +1221,7 @@ impl MenuCommand {
             MenuCommand::CompareWithSaved => Action::CompareWithSaved,
             MenuCommand::CompareWithBranch => Action::GitCompareWithBranch,
             MenuCommand::NewFile => Action::NewFile,
+            MenuCommand::ExportPdf => Action::ExportPdf,
             MenuCommand::IndentUsingSpaces => Action::IndentUsingSpaces,
             MenuCommand::IndentUsingTabs => Action::IndentUsingTabs,
             MenuCommand::ConvertToSpaces => Action::ConvertIndentationToSpaces,
@@ -1359,6 +1378,8 @@ pub enum MenuTarget {
     RightClick,
     /// 设置中字体一行的下拉按钮。
     Font(Setting),
+    /// 导出 PDF 对话框中的字体：正文还是公式。
+    PdfFont(crate::app::workspace::pdf::PdfFont),
     /// 设置的格式化页中一种语言的格式化（修复）工具。
     Tool(Task, &'static str),
     /// 设置的语言服务器页中一种语言（语言 id）的第几个服务器（从 0 起，0 为主服务器）。

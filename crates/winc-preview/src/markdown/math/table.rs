@@ -317,6 +317,8 @@ pub(super) fn lookup(name: &str) -> Option<(&'static str, Kind)> {
         "bigodot" => ("⨀", Kind::BigOp(true)),
         "biguplus" => ("⨄", Kind::BigOp(true)),
         "bigsqcup" => ("⨆", Kind::BigOp(true)),
+        // Los integrales llevan los límites al lado, también en display (como en el
+        // sums de la tabla, que los llevan arriba y abajo).
         "int" => ("∫", Kind::BigOp(false)),
         "iint" => ("∬", Kind::BigOp(false)),
         "iiint" => ("∭", Kind::BigOp(false)),

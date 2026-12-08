@@ -1112,3 +1112,69 @@ fn details_are_read_in_the_background_and_follow_changes() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn dot_names_and_generated_files_are_hidden_but_pdfs_are_listed() {
+    let root = crate::test_util::scratch("ws-hidden-names");
+    fs::create_dir_all(root.join(".assets")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join(".gitignore"), "").unwrap();
+    fs::write(root.join("guide.pdf"), "").unwrap();
+    fs::write(root.join("GUIDE.PDF"), "").unwrap();
+    fs::write(root.join("readme.md"), "").unwrap();
+    // 编译生成的临时文件不进文件树，只留能编辑的源文件。
+    for name in [
+        "main.aux",
+        "main.bbl",
+        "main.blg",
+        "main.fdb_latexmk",
+        "main.fls",
+        "main.lof",
+        "main.log",
+        "main.lot",
+        "main.out",
+        "main.toc",
+        "main.xdv",
+        "main.synctex.gz",
+    ] {
+        fs::write(root.join(name), "").unwrap();
+    }
+
+    // 以点开头的文件和目录、生成文件不进文件树；大小写不一的 PDF 照常列出，可打开预览。
+    let names: Vec<String> = list_dir(&root)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["src", "GUIDE.PDF", "guide.pdf", "readme.md"]);
+
+    let ws = Workspace::open(&root).unwrap();
+    let names: Vec<&str> = ws.rows().iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["src", "GUIDE.PDF", "guide.pdf", "readme.md"]);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn configured_excludes_and_hidden_names_work_together() {
+    let root = crate::test_util::scratch("ws-exclude-hidden");
+    for dir in [".assets", "generated", "src"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    for file in [
+        ".gitignore",
+        "guide.PDF",
+        "main.log",
+        "skip.tmp",
+        "readme.md",
+    ] {
+        fs::write(root.join(file), "").unwrap();
+    }
+    let patterns = ["generated/", "*.tmp"].map(str::to_owned);
+    assert!(winc_search::set_exclude(&root, Some(&patterns)).is_empty());
+    let ws = Workspace::open(&root).unwrap();
+    let visible: Vec<_> = ws.rows().iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(visible, ["src", "guide.PDF", "readme.md"]);
+    winc_search::set_exclude(&root, None);
+    let _ = fs::remove_dir_all(&root);
+}

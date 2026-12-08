@@ -69,3 +69,71 @@ fn removing_the_size_turns_plain_html_back_into_markdown() {
     let sized = apply(text, Some(Width::Px(200)));
     assert_eq!(apply(&sized, None), text);
 }
+
+#[test]
+fn centering_a_standalone_markdown_image_keeps_its_details() {
+    let text = "![logo|120x60](logo.png \"title\")\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.len() - 1);
+    assert_eq!(
+        centered,
+        "<figure align=\"center\">\n  <img src=\"logo.png\" alt=\"logo\" title=\"title\" width=\"120\" height=\"60\">\n</figure>\n"
+    );
+    assert!(center("caption ![logo](logo.png)").is_none());
+}
+
+#[test]
+fn centering_a_standalone_html_image_preserves_the_tag() {
+    let text = "<img src=\"logo.png\" alt=\"logo\" width=\"120\">\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.len() - 1);
+    assert_eq!(
+        centered,
+        "<figure align=\"center\">\n  <img src=\"logo.png\" alt=\"logo\" width=\"120\">\n</figure>\n"
+    );
+}
+
+#[test]
+fn centering_a_pasted_image_keeps_the_following_paragraph() {
+    let text = "![image-3](image-3.png)\n\n正文\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.find("\n\n正文").unwrap());
+    assert_eq!(
+        centered,
+        "<figure align=\"center\">\n  <img src=\"image-3.png\" alt=\"image-3\">\n</figure>\n\n\n正文\n"
+    );
+}
+
+#[test]
+fn centering_an_image_in_a_figure_keeps_its_caption() {
+    let text = "<figure>\n  <img src=\"logo.png\" alt=\"logo\">\n  <figcaption>说明</figcaption>\n</figure>\n";
+    let (range, centered) = center(text).unwrap();
+    assert_eq!(range, 0..text.len() - 1);
+    assert_eq!(
+        centered,
+        "<figure align=\"center\">\n  <img src=\"logo.png\" alt=\"logo\">\n  <figcaption>说明</figcaption>\n</figure>\n"
+    );
+    // 已经居中时不再改写。
+    assert!(center(&centered).is_none());
+}
+
+#[test]
+fn adding_a_caption_leaves_the_cursor_inside_it() {
+    let text = "![image-3](image-3.png)\n\n正文\n";
+    let (range, new, cursor) = caption(text).unwrap();
+    assert_eq!(range, 0..text.find("\n\n正文").unwrap());
+    assert_eq!(
+        new,
+        "<figure>\n  <img src=\"image-3.png\" alt=\"image-3\">\n  <figcaption></figcaption>\n</figure>\n\n\n正文\n"
+    );
+    // 光标在图注的两个标签之间。
+    assert_eq!(
+        &new[..cursor],
+        &new[..new.find("<figcaption>").unwrap() + "<figcaption>".len()]
+    );
+    assert!(new[cursor..].starts_with("</figcaption>"));
+    // 已有图注时不再添加。
+    assert!(caption(&new).is_none());
+    // 不是独立图片时不添加。
+    assert!(caption("文字 ![a](b.png)").is_none());
+}

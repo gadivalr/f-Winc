@@ -114,6 +114,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("ui", UI),
     ("tree", TREE),
     ("markdown", MARKDOWN),
+    ("pdf", PDF),
     ("latex", LATEX),
     ("update", UPDATE),
     ("terminal", TERMINAL),
@@ -552,6 +553,7 @@ const MARKDOWN: &[Field] = &[
     },
     bool_field!("remoteImages", markdown_remote_images),
     string_field!("font", markdown_font),
+    string_field!("mathFont", markdown_math_font),
     Field {
         key: "size",
         read: |config, value, name, problems| {
@@ -591,6 +593,113 @@ const MARKDOWN: &[Field] = &[
                 TextWidth::Full => "full",
             };
             Some(Json::String(value.into()))
+        },
+    },
+];
+
+/// `pdf` 一节：导出 PDF 的纸张、字体、字号和四边留白。
+const PDF: &[Field] = &[
+    Field {
+        key: "pageSize",
+        read: |config, value, name, problems| {
+            config.pdf_page_size = value
+                .as_str()
+                .and_then(PdfPageSize::from_value)
+                .or_else(|| {
+                    problems.push(t!("config-pdf-page-size-invalid", name = name));
+                    None
+                });
+        },
+        write: |config| {
+            config
+                .pdf_page_size
+                .map(|size| Json::String(size.value().into()))
+        },
+    },
+    string_field!("font", pdf_font),
+    string_field!("mathFont", pdf_math_font),
+    bool_field!("editorStyles", pdf_editor_styles),
+    Field {
+        key: "fontSize",
+        read: |config, value, name, problems| {
+            config.pdf_font_size = read_number(
+                value,
+                name,
+                Config::PDF_FONT_SIZE_RANGE,
+                t!("config-label-font-size"),
+                problems,
+            );
+        },
+        write: |config| config.pdf_font_size.map(number),
+    },
+    Field {
+        key: "marginTop",
+        read: |config, value, name, problems| {
+            config.pdf_margin_top = read_number(
+                value,
+                name,
+                Config::PDF_MARGIN_RANGE,
+                t!("config-pdf-margin-top"),
+                problems,
+            );
+        },
+        write: |config| config.pdf_margin_top.map(number),
+    },
+    Field {
+        key: "marginBottom",
+        read: |config, value, name, problems| {
+            config.pdf_margin_bottom = read_number(
+                value,
+                name,
+                Config::PDF_MARGIN_RANGE,
+                t!("config-pdf-margin-bottom"),
+                problems,
+            );
+        },
+        write: |config| config.pdf_margin_bottom.map(number),
+    },
+    Field {
+        key: "marginLeft",
+        read: |config, value, name, problems| {
+            config.pdf_margin_left = read_number(
+                value,
+                name,
+                Config::PDF_MARGIN_RANGE,
+                t!("config-pdf-margin-left"),
+                problems,
+            );
+        },
+        write: |config| config.pdf_margin_left.map(number),
+    },
+    Field {
+        key: "marginRight",
+        read: |config, value, name, problems| {
+            config.pdf_margin_right = read_number(
+                value,
+                name,
+                Config::PDF_MARGIN_RANGE,
+                t!("config-pdf-margin-right"),
+                problems,
+            );
+        },
+        write: |config| config.pdf_margin_right.map(number),
+    },
+    Field {
+        key: "pageNumber",
+        read: |config, value, name, problems| {
+            config.pdf_page_number =
+                value
+                    .as_str()
+                    .and_then(PdfPageNumber::from_value)
+                    .or_else(|| {
+                        problems.push(t!("config-pdf-page-number-invalid", name = name));
+                        None
+                    });
+        },
+        write: |config| {
+            config
+                .pdf_page_number
+                .map(|position| Json::String(position.value().into()))
         },
     },
 ];
