@@ -29,8 +29,9 @@ const MENU_PROBLEMS: usize = 20;
 const PROBLEM_HIT: f32 = 7.0;
 /// 分栏对齐时基线往上让出的距离（bp）。
 const SYNC_LEAD: f32 = 12.0;
-/// Typst 实时编译的防抖：停笔这么久后才编译一次（Typst 一次编译很快，LaTeX 仍只在保存时编译）。
-const TYPST_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(350);
+/// Typst 实时编译的防抖：只把极快的连击合成一次，停笔 60 ms 即编译，预览基本跟手
+/// （Typst 一次编译很快，LaTeX 仍只在保存时编译）。编译途中又有改动时，编译一结束立刻再编译。
+const TYPST_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// 各文档的编译。
 pub(crate) struct LatexBuilds {
