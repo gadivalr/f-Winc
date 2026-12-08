@@ -50,7 +50,7 @@ pub enum FileGlyph {
     /// 数据库和 SQL：一个圆柱。
     Database,
     /// 编程语言的缩写，用线条画的两三个字母（TS、ETS、JS、PY、GO、RS、C、C++、C#、KT、RB、SW、
-    /// TEX），扫描一列文件时可直接分辨语言；没有缩写的语言画 `Code`。
+    /// TEX、TYP），扫描一列文件时可直接分辨语言；没有缩写的语言画 `Code`。
     Letters(&'static str),
     /// Java：一杯冒着热气的咖啡。
     Java,
@@ -64,7 +64,7 @@ impl FileGlyph {
     /// 全部记号（包括 `file_kind` 用到的每一个缩写）：目录菜单按它预先画好每种图标，漏掉的记号
     /// 在菜单里没有图标。
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub const ALL: [FileGlyph; 38] = [
+    pub const ALL: [FileGlyph; 39] = [
         FileGlyph::Code,
         FileGlyph::Text,
         FileGlyph::Data,
@@ -100,6 +100,7 @@ impl FileGlyph {
         FileGlyph::Letters("RB"),
         FileGlyph::Letters("SW"),
         FileGlyph::Letters("TEX"),
+        FileGlyph::Letters("TYP"),
         FileGlyph::Java,
         FileGlyph::Project,
         FileGlyph::Plain,

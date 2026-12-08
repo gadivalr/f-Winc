@@ -19,6 +19,8 @@ const GREEN: [u32; 2] = [0x7CC38A, 0x2E8540];
 const TEAL: [u32; 2] = [0x5CC6B8, 0x16806F];
 const PINK: [u32; 2] = [0xE38AC0, 0xA83E7F];
 const DOC: [u32; 2] = [0x8FB3D9, 0x44709E];
+/// Typst 的颜色：品牌青色（深色配色亮版、浅色配色暗版）。
+const TYPST: [u32; 2] = [0x3EC6D8, 0x14707E];
 const DOCKER: [u32; 2] = [0x5AA9E6, 0x1D63B8];
 const GIT: [u32; 2] = [0xF0806A, 0xC4442E];
 const TOML: [u32; 2] = [0xD89A6A, 0x9A5A25];
@@ -292,7 +294,8 @@ fn by_extension(ext: &str) -> Option<(FileGlyph, [u32; 2])> {
         // Markdown 用通用的文件图标：不再画 `#`（文件树、标签和快速打开都一样）。
         "md" | "markdown" | "mdx" | "qmd" => (Plain, PLAIN),
         "tex" | "ltx" | "sty" | "cls" | "dtx" => (Letters("TEX"), GREEN),
-        "rst" | "adoc" | "asciidoc" | "org" | "bib" | "typ" => (Text, DOC),
+        "typ" => (Letters("TYP"), TYPST),
+        "rst" | "adoc" | "asciidoc" | "org" | "bib" => (Text, DOC),
         "txt" | "text" | "log" | "out" | "rtf" | "nfo" => (Text, GREY),
         "pdf" => (Text, RED),
         "doc" | "docx" | "pages" | "odt" | "epub" => (Text, BLUE),
