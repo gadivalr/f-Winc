@@ -497,6 +497,16 @@ impl App {
                 if self.link_at_caret().is_some() {
                     menu.insert(0, MenuEntry::Item(MenuCommand::OpenLink, true));
                 }
+                if editable
+                    && active
+                    && let Some(count) = self.spelling.prepare(doc)
+                {
+                    menu.insert(0, MenuEntry::Separator);
+                    menu.insert(0, MenuEntry::Item(MenuCommand::IgnoreSpelling, true));
+                    for i in (0..count).rev() {
+                        menu.insert(0, MenuEntry::Item(MenuCommand::Spelling(i), true));
+                    }
+                }
                 let lsp = self.lsp_menu(*id, false);
                 if !lsp.is_empty() {
                     menu.push(MenuEntry::Separator);

@@ -858,6 +858,8 @@ pub enum MenuCommand {
     /// 给右键点击的独立图片加图注。
     CaptionImage,
     /// 把当前文档导出为 PDF。
+    Spelling(usize),
+    IgnoreSpelling,
     ExportPdf,
     /// 把右键点击的图片的宽度改为正文宽度的百分比，0 表示去掉写明的大小。
     ImageWidth(u32),

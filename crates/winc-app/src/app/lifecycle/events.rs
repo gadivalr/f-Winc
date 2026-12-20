@@ -728,6 +728,7 @@ impl App {
             | UserEvent::RemoteConnected
             | UserEvent::RemoteListed
             | UserEvent::FolderListed
+            | UserEvent::SpellingReady
             | UserEvent::LatexReferencesReady
             | UserEvent::LinkFolderListed
             | UserEvent::WatcherStarted
@@ -1116,6 +1117,7 @@ impl App {
             }
         }
 
+        earliest(&mut wake, self.spelling_tick(now));
         let delay = self.tooltip_delay();
         let tooltip_at = self.overlays.tooltip.since.map(|since| since + delay);
 

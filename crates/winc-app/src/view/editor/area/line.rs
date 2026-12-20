@@ -268,6 +268,21 @@ impl Screen<'_> {
             self.draw_swatches(frame, &row, gaps);
         }
         self.draw_line_ending(frame, &row);
+        for range in self
+            .app
+            .spelling
+            .errors(self.doc, row.line_start..row.line_end)
+        {
+            self.spans(&row, range.start, range.end, &mut |y, a, b| {
+                draw_curly_underline(
+                    frame,
+                    (a, b),
+                    underline_rect(a, b, y, self.lh).y,
+                    self.app.palette.error,
+                    self.text_rect,
+                );
+            });
+        }
         let worst = (self.doc.has_diagnostics())
             .then(|| self.draw_diagnostics(frame, (&row, tokens), lsp_hits))
             .flatten();

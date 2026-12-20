@@ -1,0 +1,54 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern,amsmath,graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[hidelinks]{hyperref}
+
+\title{Título del informe}
+\author{Nombre y apellido\\Asignatura y sección\\Nombre de la universidad}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Objetivos}
+Describir el propósito del trabajo y la pregunta que se busca responder.
+
+\section{Fundamento teórico}
+La media de las mediciones se calcula mediante
+\begin{equation}
+  \bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i .
+  \label{eq:media}
+\end{equation}
+
+\section{Materiales y método}
+Indicar los instrumentos utilizados, su precisión y los pasos del experimento.
+
+\section{Resultados}
+El cuadro~\ref{tab:datos} presenta dos mediciones de ejemplo.
+\begin{table}[htbp]
+  \centering
+  \caption{Tiempo registrado en cada ensayo.}
+  \label{tab:datos}
+  \begin{tabular}{cc}
+    \hline
+    Ensayo & Tiempo (s) \\
+    \hline
+    1 & 2,4 \\
+    2 & 2,6 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Discusión}
+Al aplicar la ecuación~\eqref{eq:media} se obtiene un tiempo medio de
+\(2{,}5\) segundos. Analizar las posibles fuentes de error.
+
+\section{Conclusiones}
+Relacionar los resultados con los objetivos y proponer mejoras.
+
+\begin{thebibliography}{9}
+  \bibitem{manual} Nombre del autor. \textit{Manual de laboratorio}. Institución, año.
+\end{thebibliography}
+\end{document}

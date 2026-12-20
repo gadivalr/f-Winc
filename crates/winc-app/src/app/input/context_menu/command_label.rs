@@ -13,6 +13,8 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
             .map_or("", |family| family.name.as_str()),
         MenuCommand::CenterImage => t!("menu-image-center"),
         MenuCommand::CaptionImage => t!("menu-image-caption"),
+        MenuCommand::Spelling(_) => "",
+        MenuCommand::IgnoreSpelling => "Ignorar en esta ventana",
         MenuCommand::ExportPdf => t!("menu-export-pdf"),
         MenuCommand::PluginContribution(_) | MenuCommand::PluginButton(_) => "",
         MenuCommand::CustomizeSnippet(false) => t!("menu-customize-snippet"),

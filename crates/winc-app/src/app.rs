@@ -25,6 +25,7 @@ mod settings;
 pub(crate) mod setup;
 #[cfg(test)]
 mod snapshot;
+mod spelling;
 mod status;
 pub(crate) mod terminal;
 pub(crate) mod tickets;
@@ -451,6 +452,8 @@ pub enum UserEvent {
     /// 后台为链接地址的补全读好了一个目录。
     LinkFolderListed,
     LatexReferencesReady,
+    /// Hunspell finished checking the visible text.
+    SpellingReady,
     /// 后台启动好了对一个目录的监视，或者没能启动。
     WatcherStarted,
     /// 到远端主机的连接意外中断。
@@ -1011,6 +1014,7 @@ pub struct App {
     pub status: status::StatusState,
     /// 编辑区跨帧复用的缓存和待采用的计算结果。
     pub(crate) caches: editor::EditorCaches,
+    pub(crate) spelling: spelling::Spelling,
     /// 各类预览的状态：图片、表格、分栏、Markdown 与 PDF。
     pub(crate) preview: preview::PreviewState,
     /// Vistas previas renderizadas de las páginas del PDF recién exportado (solo Linux).
@@ -1209,6 +1213,7 @@ impl App {
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),
             UserEvent::LinkFolderListed => self.poll_link_folders(),
+            UserEvent::SpellingReady => self.poll_spelling(),
             UserEvent::LatexReferencesReady => self.poll_references(),
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),

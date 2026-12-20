@@ -981,6 +981,8 @@ impl App {
             return;
         }
         match command {
+            MenuCommand::Spelling(i) => self.correct_spelling(Some(i)),
+            MenuCommand::IgnoreSpelling => self.correct_spelling(None),
             MenuCommand::ToggleBlame => self.toggle_blame(),
             MenuCommand::MergeBlame(part) => self.toggle_merge_blame(part),
             MenuCommand::GitAction(action) => {

@@ -122,6 +122,19 @@ impl App {
             EditSnippets => self.edit_snippet_file(SnippetPlace::User),
             EditProjectSnippets => self.edit_snippet_file(SnippetPlace::Project),
 
+            TemplateInforme => self.new_file_with_text(
+                include_str!("../../../templates/informe.tex").into(),
+                winc_syntax::find("latex"),
+            ),
+            TemplateTesis => self.new_file_with_text(
+                include_str!("../../../templates/tesis.tex").into(),
+                winc_syntax::find("latex"),
+            ),
+            TemplateArticulo => self.new_file_with_text(
+                include_str!("../../../templates/articulo.tex").into(),
+                winc_syntax::find("latex"),
+            ),
+            ToggleSpanishSpelling => self.toggle_spelling(),
             NewFile => self.new_file(),
             NewFileInCurrentFolder => self.start_new_file_in_current_folder(),
             NewFileInRoot => self.start_new_file_in_root(),

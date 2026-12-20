@@ -100,3 +100,73 @@ fn latex_completion_respects_existing_braces_and_following_prose() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[test]
+fn spelling_templates_open_separate_latex_documents() {
+    use crate::keymap::Action;
+    let file = sample_folder("spanish-templates").join("original.tex");
+    std::fs::write(&file, "Original").unwrap();
+    let mut app = app_with(&file, false);
+    let original = app.editor.active().unwrap().id;
+    for (action, title) in [
+        (Action::TemplateInforme, "Título del informe"),
+        (Action::TemplateTesis, "Título de la tesis"),
+        (Action::TemplateArticulo, "Título del artículo"),
+    ] {
+        assert!(app.run_action(action));
+        let doc = app.editor.active().unwrap();
+        assert!(doc.path.is_none());
+        assert_eq!(doc.highlighter.language().id, "latex");
+        assert!(doc.text().rope().unwrap().to_string().contains(title));
+    }
+    assert_eq!(
+        app.editor
+            .document(original)
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        "Original"
+    );
+}
+
+#[test]
+#[ignore = "requires Hunspell and a Spanish dictionary"]
+fn spelling_replacement_is_undoable() {
+    let file = sample_folder("spanish-replace").join("paper.tex");
+    std::fs::write(&file, "¡Qué ortografia!").unwrap();
+    let mut app = app_with(&file, false);
+    let now = std::time::Instant::now();
+    app.spelling_tick(now);
+    app.spelling_tick(now + std::time::Duration::from_secs(1));
+    paint(&mut app);
+    let doc = app.editor.active_mut().unwrap();
+    doc.selection = winc_core::Selection::point(8);
+    let n = app.spelling.prepare(doc).unwrap();
+    let choice = (0..n)
+        .find(|&i| app.spelling.label(i) == "ortografía")
+        .unwrap();
+    app.correct_spelling(Some(choice));
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        "¡Qué ortografía!"
+    );
+    app.run(Command::Undo);
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        "¡Qué ortografia!"
+    );
+}

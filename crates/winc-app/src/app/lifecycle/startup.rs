@@ -124,6 +124,7 @@ impl App {
                 highlight_pending: false,
                 brace_cache: std::collections::HashMap::new(),
             },
+            spelling: Default::default(),
             preview: crate::app::preview::PreviewState {
                 picture_cache: None,
                 picture_view: Default::default(),

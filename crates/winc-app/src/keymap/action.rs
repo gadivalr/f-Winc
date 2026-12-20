@@ -54,6 +54,10 @@ pub enum Action {
     EditProjectSnippets,
 
     NewFile,
+    TemplateInforme,
+    TemplateTesis,
+    TemplateArticulo,
+    ToggleSpanishSpelling,
     /// 在当前文件或选中项所在目录中新建文件。
     NewFileInCurrentFolder,
     /// 在当前工作区根目录中新建文件。

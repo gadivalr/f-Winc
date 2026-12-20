@@ -1,0 +1,70 @@
+\documentclass[12pt,a4paper,oneside]{report}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern,amsmath,graphicx}
+\usepackage[left=3.5cm,right=2.5cm,top=3cm,bottom=3cm]{geometry}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+\begin{titlepage}
+  \centering
+  {\Large Nombre de la universidad\par}
+  Facultad y departamento\par
+  \vfill
+  {\Huge\bfseries Título de la tesis\par}
+  \bigskip
+  Tesis para optar al grado de \emph{Nombre del grado}\par
+  \vfill
+  {\large Nombre y apellido\par}
+  \medskip
+  Docente guía: Nombre y apellido\par
+  \vfill
+  Ciudad, Chile\par
+  \the\year
+\end{titlepage}
+
+\pagenumbering{Roman}
+\chapter*{Agradecimientos}
+Reconocer a quienes hicieron posible la investigación.
+
+\chapter*{Resumen}
+\addcontentsline{toc}{chapter}{Resumen}
+Presentar el problema, la metodología, los resultados y la conclusión principal.
+
+\medskip
+\noindent\textbf{Palabras clave:} tema, método, disciplina.
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\chapter{Introducción}
+\section{Planteamiento del problema}
+Delimitar el problema y justificar su importancia.
+\section{Objetivos}
+Definir el objetivo general y los objetivos específicos.
+
+\chapter{Marco teórico}
+Revisar los principales antecedentes y los conceptos centrales del estudio~\cite{base}.
+
+\chapter{Metodología}
+Describir el diseño de investigación, la muestra y los procedimientos de análisis.
+
+\chapter{Resultados}
+Organizar los hallazgos según los objetivos planteados.
+
+\chapter{Discusión}
+Contrastar los resultados con la literatura y explicar las limitaciones del estudio.
+
+\chapter{Conclusiones}
+Responder la pregunta de investigación y proponer líneas de trabajo futuro.
+
+\begin{thebibliography}{99}
+  \phantomsection
+  \addcontentsline{toc}{chapter}{Bibliografía}
+  \bibitem{base} Apellido, Nombre. \textit{Título de la obra}. Editorial, año.
+\end{thebibliography}
+
+\appendix
+\chapter{Material complementario}
+Incluir los instrumentos de recolección de datos.
+\end{document}

@@ -26,6 +26,7 @@ winc-pty.workspace = true
 winc-i18n.workspace = true
 winc-version.workspace = true
 winit.workspace = true
+regex.workspace = true
 ropey.workspace = true
 arboard.workspace = true
 notify.workspace = true

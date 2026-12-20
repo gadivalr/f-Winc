@@ -37,6 +37,10 @@ impl Action {
             | InstallShellCommand
             | UninstallShellCommand => Group::General,
             NewFile
+            | TemplateInforme
+            | TemplateTesis
+            | TemplateArticulo
+            | ToggleSpanishSpelling
             | NewFileInCurrentFolder
             | NewFileInRoot
             | OpenFile

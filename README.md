@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  English | <a href="./README.zh-CN.md">简体中文</a>
+  <a href="./crates/winc-app/templates/README.md">Escritura académica en español</a> | English | <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
