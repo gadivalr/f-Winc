@@ -6,6 +6,7 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hover {
     None,
+    LatexFormula(usize),
     /// 文件视图底部大纲里的一处（符号行、行首箭头、标题行及其右端的按钮）。
     Outline(OutlineTarget),
     /// 编辑区右侧的缩略图。
@@ -346,6 +347,7 @@ impl Hover {
                         | git::merge::MergeTarget::Next
                         | git::merge::MergeTarget::BlameCell(..)
                 )
+                | Hover::LatexFormula(_)
                 | Hover::LatexStatus
                 | Hover::LatexProblem(_)
                 | Hover::LspDiagnostic(_)

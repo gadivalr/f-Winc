@@ -1,6 +1,7 @@
 //! 悬停提示：停留满 `TOOLTIP_DELAY` 后淡入，按目标放在按钮下方、旁边或从鼠标处开始。
 
 mod blame;
+mod formula;
 
 use std::borrow::Cow;
 
@@ -63,6 +64,9 @@ pub(super) fn draw_tooltip(app: &mut App, frame: &mut Frame<'_>) {
         if let Some((_, hit)) = drawn {
             finish_tip(app, frame, hit, ScrollArea::LspTip);
         }
+        return;
+    }
+    if formula::draw(app, frame, rested) {
         return;
     }
     // 鼠标刚离开的提示在原处淡出。

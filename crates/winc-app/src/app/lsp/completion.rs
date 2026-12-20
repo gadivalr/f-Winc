@@ -366,7 +366,15 @@ impl App {
     fn completion_cursor(&self) -> Option<Cursor> {
         if matches!(
             self.preview.markdown.suggest.at,
-            Some((_, _, Kind::SnippetChoice | Kind::Link(_) | Kind::Command))
+            Some((
+                _,
+                _,
+                Kind::SnippetChoice
+                    | Kind::Link(_)
+                    | Kind::Command
+                    | Kind::Reference
+                    | Kind::Citation
+            ))
         ) || self.focus != crate::app::Focus::Editor
             || !self.vim_typing()
             || self.modal_open()

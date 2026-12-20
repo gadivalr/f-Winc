@@ -209,8 +209,13 @@ pub(super) fn draw_suggest(app: &mut App, frame: &mut Frame<'_>) {
             }
             // 标题使用 Markdown 文件的图标。
             _ => {
-                let (glyph, colors) =
-                    crate::theme::file_kind(if headings { "a.md" } else { &name });
+                let (glyph, colors) = crate::theme::file_kind(if headings {
+                    "a.md"
+                } else if matches!(hit, Hit::Reference(..)) {
+                    "a.tex"
+                } else {
+                    &name
+                });
                 let icon = MenuIcon::File(glyph, colors);
                 let (iw, ih) = icon.size();
                 let at = (column + (ICON - iw) / 2.0, cy - ih / 2.0);
@@ -275,6 +280,7 @@ fn row_texts(hit: &Hit) -> (Cow<'_, str>, &str, Cow<'_, str>) {
             None => (path.as_str().into(), "", "".into()),
         },
         Hit::Entry(name, ..) | Hit::SnippetChoice(name) => (name.as_str().into(), "", "".into()),
+        Hit::Reference(key, detail) => (key.as_str().into(), "", detail.as_str().into()),
         Hit::Heading(level, text, _) => (text.as_str().into(), "", format!("H{level}").into()),
         Hit::LanguageServer(row) => (
             row.label.as_str().into(),

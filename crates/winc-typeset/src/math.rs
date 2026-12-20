@@ -67,15 +67,15 @@ const SPACE_AFTER_SCRIPT: f32 = 0.04;
 
 /// 排好的一块公式：项的坐标以左端、基线为原点（y 向下）。
 #[derive(Default)]
-pub(crate) struct MathBox {
+pub struct MathBox {
     /// 宽度（逻辑像素）。
-    pub(crate) w: f32,
+    pub w: f32,
     /// 基线上方多高。
-    pub(crate) asc: f32,
+    pub asc: f32,
     /// 基线下方多深。
-    pub(crate) desc: f32,
+    pub desc: f32,
     /// 要画的项，坐标以左端、基线为原点。
-    pub(crate) items: Vec<Item>,
+    pub items: Vec<Item>,
 }
 
 /// 公式字号的放大系数（无量纲）：数学字体的字面比界面字体小，放大后小写字母的高度
@@ -166,7 +166,7 @@ struct LimitSpot {
 impl Cx<'_, '_> {
     /// 排公式 `tex`：正文字号 `size`，`display` 为真时是单独成行的（大运算符更大，上下限放在
     /// 正上下方）。
-    pub(crate) fn math(&mut self, tex: &str, size: f32, display: bool, color: Color) -> MathBox {
+    pub fn math(&mut self, tex: &str, size: f32, display: bool, color: Color) -> MathBox {
         let node = math::parse(tex);
         let level = if display { Level::Display } else { Level::Text };
         let mut m = Math {

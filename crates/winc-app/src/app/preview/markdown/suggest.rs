@@ -13,6 +13,7 @@ use winit::keyboard::{Key, NamedKey};
 use super::*;
 
 mod folder;
+mod references;
 
 /// 列出的文件最多几个。
 pub(crate) const SUGGEST_ROWS: usize = 8;
@@ -36,6 +37,7 @@ pub(crate) enum Hit {
     LanguageServer(crate::app::lsp::CompletionRow),
     /// 片段制表位的可选文本。
     SnippetChoice(String),
+    Reference(String, String),
 }
 
 /// 补全的对象：链接地址，或 `/` 之后的命令名。
@@ -47,6 +49,8 @@ pub(crate) enum Kind {
     LanguageServer,
     /// 片段制表位的选项。
     SnippetChoice,
+    Reference,
+    Citation,
 }
 
 /// 补全地址的状态。
@@ -76,6 +80,7 @@ pub(crate) struct Suggest {
     folder: Option<(PathBuf, Option<Vec<winc_editor::DirEntry>>)>,
     /// 后台读好的目录，等界面线程取走。
     listed: folder::Listed,
+    references: references::Index,
 }
 
 impl Suggest {
@@ -102,6 +107,7 @@ impl App {
         let now = self.editor.active().map(|d| (d.id, d.revision));
         if let Some((id, _, Kind::LanguageServer)) = self.preview.markdown.suggest.at {
             if now.is_some_and(|(active, _)| active == id)
+                && !(self.writes_source(PreviewKind::Latex) && self.suggest_context().is_some())
                 && self.editor.active().is_some_and(|doc| {
                     doc.lsp_attached() || self.snippets_for_language(doc.highlighter.language().id)
                 })
@@ -152,6 +158,7 @@ impl App {
         let mut unread = None;
         let hits = match kind {
             Kind::LanguageServer | Kind::SnippetChoice => return,
+            Kind::Reference | Kind::Citation => self.reference_hits(kind, &basis.0, !same),
             Kind::Command => self.command_hits(&basis.0),
             Kind::Link(Target::Anchor) => self.heading_hits(&basis.0),
             Kind::Link(link) => match folder::split(&basis.0) {
@@ -226,7 +233,8 @@ impl App {
 
     /// 返回光标所在链接地址的上下文：文档、版本号、地址开头（字符偏移）、补全对象和已输入的地址。
     fn suggest_context(&self) -> Option<(DocumentId, u64, usize, Kind, String)> {
-        if self.focus != Focus::Editor || !self.markdown_writing() {
+        let latex = self.writes_source(PreviewKind::Latex);
+        if self.focus != Focus::Editor || !(latex || self.markdown_writing()) {
             return None;
         }
         let doc = self.editor.active()?;
@@ -238,6 +246,16 @@ impl App {
         let line = rope.char_to_line(caret);
         let from = rope.line_to_char(line).max(caret.saturating_sub(LOOK_BACK));
         let before = rope.slice(from..caret).to_string();
+        if latex {
+            let (kind, query) = references::context(&before)?;
+            return Some((
+                doc.id,
+                doc.revision,
+                caret - query.chars().count(),
+                kind,
+                query.to_owned(),
+            ));
+        }
         let link = winc_preview::markdown::paragraph::link_target(&before);
         let (start, kind) = match link {
             Some((start, target)) => (start, Kind::Link(target)),
@@ -440,6 +458,15 @@ impl App {
             self.request_redraw();
             return;
         }
+        if let Hit::Reference(key, _) = hit {
+            if let Some((active, _, from, _, _)) = self.suggest_context()
+                && active == id
+                && from == start
+            {
+                self.insert_reference(start, key);
+            }
+            return;
+        }
         let root = self.editor.root().map(Path::to_path_buf);
         let Some(doc) = self.editor.active() else {
             return;
@@ -462,7 +489,10 @@ impl App {
                 format!("{typed}{name}{}", if *folder { "/" } else { "" })
             }
             Hit::Heading(_, _, slug) => format!("#{slug}"),
-            Hit::Command(_) | Hit::LanguageServer(..) | Hit::SnippetChoice(_) => return,
+            Hit::Command(_)
+            | Hit::LanguageServer(..)
+            | Hit::SnippetChoice(_)
+            | Hit::Reference(..) => return,
         };
         let open = matches!(hit, Hit::Entry(_, _, true));
         let caret = doc.selection.head.min(rope.len_chars());

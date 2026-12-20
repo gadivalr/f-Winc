@@ -45,6 +45,7 @@ mod glyph;
 mod image;
 mod inline;
 mod math;
+pub use math::MathBox;
 mod memo;
 mod raw;
 mod slice;

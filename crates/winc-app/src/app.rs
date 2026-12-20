@@ -450,6 +450,7 @@ pub enum UserEvent {
     FolderListed,
     /// 后台为链接地址的补全读好了一个目录。
     LinkFolderListed,
+    LatexReferencesReady,
     /// 后台启动好了对一个目录的监视，或者没能启动。
     WatcherStarted,
     /// 到远端主机的连接意外中断。
@@ -1208,6 +1209,7 @@ impl App {
             UserEvent::RemoteListed => self.poll_remote_listings(),
             UserEvent::FolderListed => self.poll_folder_levels(),
             UserEvent::LinkFolderListed => self.poll_link_folders(),
+            UserEvent::LatexReferencesReady => self.poll_references(),
             UserEvent::WatcherStarted => self.poll_watchers(),
             UserEvent::FormatPlanned => self.poll_formatting(),
             UserEvent::ToolsPlanned => self.poll_tool_plans(),

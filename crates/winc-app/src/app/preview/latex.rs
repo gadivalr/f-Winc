@@ -16,6 +16,7 @@ use crate::app::input::context_menu::{MenuLabel, MenuTarget};
 use crate::app::{App, UserEvent};
 
 mod focus;
+mod formula;
 
 pub(crate) use focus::paragraph_lines;
 
@@ -32,6 +33,7 @@ const SYNC_LEAD: f32 = 12.0;
 
 /// 各文档的编译。
 pub(crate) struct LatexBuilds {
+    pub(in crate::app) formula: formula::Preview,
     /// 找到的 TeX 程序；还没找到时为 `None`。
     tool: Option<Toolchain>,
     /// 上一次找的时候是否没有找到。
@@ -64,6 +66,7 @@ impl Default for LatexBuilds {
     fn default() -> Self {
         let (sender, receiver) = mpsc::channel();
         LatexBuilds {
+            formula: Default::default(),
             tool: None,
             missing: false,
             typst_missing: false,

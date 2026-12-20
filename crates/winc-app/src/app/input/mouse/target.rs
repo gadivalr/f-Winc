@@ -386,6 +386,15 @@ impl App {
                 Hover::LspDiagnostic(index)
             }
             Target::CombinedBody => Hover::None,
+            Target::Editor
+                if l.text.contains(x, y)
+                    && self.editor.active().is_some_and(|d| {
+                        d.shows_text() && d.preview_kind() == Some(winc_editor::PreviewKind::Latex)
+                    }) =>
+            {
+                self.pos_under(x, y)
+                    .map_or(Hover::None, Hover::LatexFormula)
+            }
             Target::Gutter => Hover::Gutter,
             Target::TerminalDivider(dock) => Hover::TerminalDivider(dock),
             Target::GitPanel(hit) => Hover::GitPanel(hit),

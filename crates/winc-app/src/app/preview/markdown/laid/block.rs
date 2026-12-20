@@ -79,7 +79,7 @@ pub(super) fn has_toggles(block: &Block) -> bool {
 /// 按排版条件 `key` 准备排版缓存，以当前的配色、图片和开合状态构造排版上下文，交给 `f`。
 ///
 /// 排版条件与上次不同时缓存全部失效（见 [`winc_typeset::Memo::prepare`]）。
-pub(super) fn with_cx<R>(
+pub(crate) fn with_cx<R>(
     app: &mut App,
     frame: &mut Frame<'_>,
     key: Key,

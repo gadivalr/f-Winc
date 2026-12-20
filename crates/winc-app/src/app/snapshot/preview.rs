@@ -8,6 +8,7 @@ use super::*;
 mod block_menu;
 mod drag;
 mod drag_drop;
+mod latex_tools;
 mod live;
 mod markdown;
 mod options;

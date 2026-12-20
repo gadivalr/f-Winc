@@ -69,7 +69,12 @@ fn note_images(
 }
 
 /// 以 `(left, top)` 为块的左上角绘制 `items` 中的底色和文字，裁剪到 `clip`。
-fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), clip: Rect) {
+pub(in crate::view) fn draw_plain(
+    frame: &mut Frame<'_>,
+    items: &[Item],
+    (left, top): (f32, f32),
+    clip: Rect,
+) {
     let at = |r: &Rect| Rect::new(left + r.x, top + r.y, r.w, r.h);
     for item in items {
         match item {
@@ -91,6 +96,41 @@ fn draw_plain(frame: &mut Frame<'_>, items: &[Item], (left, top): (f32, f32), cl
             } => {
                 text.draw(frame, *font, (left + x, top + baseline), *color, clip);
             }
+            Item::Path {
+                strokes,
+                width,
+                color,
+                ..
+            } => {
+                let moved: Vec<Stroke> = strokes
+                    .iter()
+                    .map(|&s| winc_typeset::shift(s, left, top))
+                    .collect();
+                frame.stroke(&moved, *width, *color, clip);
+            }
+            // 细线（分数线、上划线）：按设备像素对齐，粗细是字体给的那个（矩形的高）。
+            Item::Rule { rect, color, .. } => {
+                draw::rule(frame, at(rect), *color, clip);
+            }
+            // 字形（公式里的大运算符用字体自带的变体时）：按轮廓涂色。
+            Item::Glyph {
+                x,
+                baseline,
+                path,
+                gid,
+                size,
+                color,
+                ..
+            } => draw::glyph(
+                frame,
+                path,
+                *gid,
+                left + x,
+                top + baseline,
+                *size,
+                *color,
+                clip,
+            ),
             _ => {}
         }
     }
@@ -655,41 +695,9 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
                                 .push((hit, format!("{TASK}{at}"), None, None));
                         }
                     }
-                    Item::Path {
-                        strokes,
-                        width,
-                        color,
-                        ..
-                    } => {
-                        let moved: Vec<Stroke> = strokes
-                            .iter()
-                            .map(|&s| winc_typeset::shift(s, left, top))
-                            .collect();
-                        frame.stroke(&moved, *width, *color, area);
+                    Item::Path { .. } | Item::Rule { .. } | Item::Glyph { .. } => {
+                        draw_plain(frame, std::slice::from_ref(item), (left, top), area)
                     }
-                    // 细线（分数线、上划线）：按设备像素对齐，粗细是字体给的那个（矩形的高）。
-                    Item::Rule { rect, color, .. } => {
-                        draw::rule(frame, at(rect), *color, area);
-                    }
-                    // 字形（公式里的大运算符用字体自带的变体时）：按轮廓涂色。
-                    Item::Glyph {
-                        x,
-                        baseline,
-                        path,
-                        gid,
-                        size,
-                        color,
-                        ..
-                    } => draw::glyph(
-                        frame,
-                        path,
-                        *gid,
-                        left + x,
-                        top + baseline,
-                        *size,
-                        *color,
-                        area,
-                    ),
                     Item::Polygon { points, color, .. } => {
                         let moved: Vec<(f32, f32)> =
                             points.iter().map(|&(x, y)| (x + left, y + top)).collect();
