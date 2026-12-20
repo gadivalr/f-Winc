@@ -138,16 +138,19 @@ impl Theme {
 /// Los mismos que usa el tema claro de la ventana, para que el código se lea en los dos casos.
 pub fn classic_syntax(kind: TokenKind) -> Color {
     match kind {
-        TokenKind::Text => Color::hex(0x000000),
+        TokenKind::Text | TokenKind::Operator => Color::hex(0x000000),
         TokenKind::Keyword | TokenKind::Tag | TokenKind::Strong => Color::hex(0x0000ff),
         TokenKind::Builtin | TokenKind::Type | TokenKind::Emphasis => Color::hex(0x267f99),
         TokenKind::String | TokenKind::Inserted => Color::hex(0xa31515),
         TokenKind::Number | TokenKind::Escape => Color::hex(0x098658),
         TokenKind::Comment => Color::hex(0x008000),
-        TokenKind::Function | TokenKind::Link => Color::hex(0x795e26),
+        TokenKind::Function | TokenKind::Macro | TokenKind::Link => Color::hex(0x795e26),
         TokenKind::Decorator | TokenKind::Heading => Color::hex(0xaf00db),
         TokenKind::Property
         | TokenKind::Variable
+        | TokenKind::Parameter
+        | TokenKind::Namespace
+        | TokenKind::Constant
         | TokenKind::Interpolation
         | TokenKind::Attribute => Color::hex(0x001080),
         TokenKind::Deleted => Color::hex(0xcd3131),

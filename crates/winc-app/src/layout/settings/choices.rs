@@ -34,6 +34,24 @@ pub fn split_preview_position_label(position: winc_config::SplitPosition) -> &'s
     }
 }
 
+/// 返回「应用图标」设置中款式 `icon` 的名字。
+pub fn app_icon_label(icon: winc_config::AppIcon) -> &'static str {
+    use winc_config::AppIcon::{
+        Blue, BlueTeal, GraphiteBlue, GraphiteOrange, WhiteBlue, WhiteBlueDot, WhiteOrange,
+        WhiteTeal,
+    };
+    match icon {
+        Blue => t!("settings-app-icon-blue"),
+        GraphiteOrange => t!("settings-app-icon-graphite-orange"),
+        WhiteOrange => t!("settings-app-icon-white-orange"),
+        WhiteBlueDot => t!("settings-app-icon-white-blue-dot"),
+        BlueTeal => t!("settings-app-icon-blue-teal"),
+        GraphiteBlue => t!("settings-app-icon-graphite-blue"),
+        WhiteBlue => t!("settings-app-icon-white-blue"),
+        WhiteTeal => t!("settings-app-icon-white-teal"),
+    }
+}
+
 /// 返回「大纲位置」设置中选项 `position` 的名字。
 pub fn outline_position_label(position: winc_config::OutlinePosition) -> &'static str {
     use winc_config::OutlinePosition::{Bottom, Right, Sidebar};
@@ -73,6 +91,15 @@ pub fn right_click_label(choice: winc_config::TerminalRightClick) -> &'static st
     }
 }
 
+/// 返回终端「终端外观」设置中选项 `choice` 的名字（跟随主题 / 浅色 / 深色）。
+pub fn terminal_theme_label(choice: winc_config::ThemeChoice) -> &'static str {
+    match choice {
+        winc_config::ThemeChoice::Auto => t!("settings-terminal-theme-follow"),
+        winc_config::ThemeChoice::Light => t!("settings-theme-light"),
+        winc_config::ThemeChoice::Dark => t!("settings-theme-dark"),
+    }
+}
+
 /// 返回「光标移动」设置中选项 `choice` 的名字。
 pub fn smooth_caret_label(choice: winc_config::SmoothCaret) -> &'static str {
     use winc_config::SmoothCaret::{Gliding, Off, Snappy};
@@ -99,6 +126,18 @@ pub fn search_style_label(choice: winc_config::SearchStyle) -> &'static str {
     match choice {
         winc_config::SearchStyle::Sidebar => t!("settings-find-in-files-sidebar"),
         winc_config::SearchStyle::Dialog => t!("settings-find-in-files-dialog"),
+    }
+}
+
+/// 「打开目录」设置菜单中的选项顺序：每次询问、新窗口、当前窗口。
+pub const OPEN_FOLDER_CHOICES: [Option<bool>; 3] = [None, Some(true), Some(false)];
+
+/// 返回「打开目录」设置中选项 `choice` 的名字。
+pub fn open_folder_label(choice: Option<bool>) -> &'static str {
+    match choice {
+        None => t!("settings-git-open-worktree-ask"),
+        Some(true) => t!("settings-git-open-worktree-new"),
+        Some(false) => t!("settings-git-open-worktree-current"),
     }
 }
 
@@ -138,6 +177,26 @@ pub fn log_placement_label(choice: winc_config::LogPlacement) -> &'static str {
     match choice {
         winc_config::LogPlacement::Panel => t!("settings-git-log-placement-panel"),
         winc_config::LogPlacement::Editor => t!("settings-git-log-placement-editor"),
+    }
+}
+
+/// 返回启动页面 `choice` 在设置中显示的名称。
+pub fn startup_view_label(choice: winc_config::StartupView) -> &'static str {
+    use winc_config::StartupView::{NewFile, StartPage, Terminal};
+    match choice {
+        StartPage => t!("settings-startup-view-start-page"),
+        NewFile => t!("settings-startup-view-new-file"),
+        Terminal => t!("settings-startup-view-terminal"),
+    }
+}
+
+/// 返回复制路径的分隔符 `choice` 在设置中显示的名称。
+pub fn path_separator_label(choice: winc_config::PathSeparator) -> &'static str {
+    use winc_config::PathSeparator::{Auto, Backslash, Slash};
+    match choice {
+        Auto => t!("settings-path-separator-auto"),
+        Slash => t!("settings-path-separator-slash"),
+        Backslash => t!("settings-path-separator-backslash"),
     }
 }
 

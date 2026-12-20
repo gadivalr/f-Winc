@@ -15,6 +15,7 @@ use super::tip::{TextMap, TipCard};
 use super::*;
 use crate::app::Hover;
 use cpui_render::Rect;
+use winc_i18n::t;
 
 /// 一张卡片最多列出的诊断数（条，4）。
 ///
@@ -33,7 +34,7 @@ const MESSAGE_CHARS: usize = 1_200;
 pub(crate) struct CardEntry {
     /// 诊断级别，服务器未标明时为 `None`。
     pub(crate) severity: Option<Severity>,
-    /// 诊断说明，最多 [`MESSAGE_CHARS`] 个字符。
+    /// 诊断说明全文；卡片中显示 [`CardEntry::shown`]。
     pub(crate) message: String,
     /// 来源与编号，写作 `rustc(E0425)`；两者都没有时为 `None`。
     pub(crate) detail: Option<String>,
@@ -50,9 +51,15 @@ impl CardEntry {
         };
         Self {
             severity: diagnostic.severity,
-            message: message.chars().take(MESSAGE_CHARS).collect(),
+            message: message.to_owned(),
             detail,
         }
+    }
+
+    /// 返回卡片中显示的说明：全文的前 [`MESSAGE_CHARS`] 个字符。
+    pub(crate) fn shown(&self) -> &str {
+        let end = self.message.char_indices().nth(MESSAGE_CHARS);
+        end.map_or(&self.message, |(end, _)| &self.message[..end])
     }
 }
 
@@ -198,15 +205,22 @@ pub(super) struct CardState {
 }
 
 impl App {
+    pub(in crate::app) fn plugin_diagnostics_changed(&mut self) {
+        self.lsp.bump_diagnostics();
+        self.lsp.card.hovered.borrow_mut().take();
+        self.close_lsp_problems();
+        self.request_redraw();
+    }
+
     /// 返回指针所指第 `index` 个诊断命中范围的卡片。指针已离开该命中范围和卡片（且卡片中没有
-    /// 选区）、或诊断不在当前文档中时返回 `None`。
+    /// 选区）、或诊断不在当前文档（或当前差异视图对应的工作区源文档）中时返回 `None`。
     pub(crate) fn lsp_pointer_card(&self, index: usize) -> Option<Ref<'_, DiagnosticCard>> {
         let (x, y) = self.mouse();
         // 卡片中有选区时指针可以离开卡片，卡片保持显示。
         let in_card = self.lsp_in_pointer_card() || self.lsp_tip_holds(TipCard::Diagnostic);
         let hit = (self.hits.lsp_diagnostics.get(index))
             .filter(|hit| in_card || hit.rect.contains(x, y))?;
-        let doc = self.editor.active().filter(|doc| doc.id == hit.doc)?;
+        let doc = self.lsp_diagnostic_doc(hit.doc)?;
         let span = match hit.gutter {
             true => None,
             false => Some(doc.diagnostics(hit.line..hit.line + 1).nth(hit.nth)?.0),
@@ -232,10 +246,43 @@ impl App {
         .ok()
     }
 
+    /// 返回诊断命中对应的文档：普通编辑区为当前文档，未暂存差异中为工作区一侧对应的源文档。
+    fn lsp_diagnostic_doc(&self, id: DocumentId) -> Option<&winc_editor::Document> {
+        let active = self.editor.active()?;
+        if active.id == id {
+            return Some(active);
+        }
+        let candidate = self.editor.document(id).filter(|doc| doc.diff.is_none())?;
+        let path = candidate.path.as_deref()?;
+        if active.diff.as_deref().and_then(|v| v.new.path.as_deref()) == Some(path) {
+            return Some(candidate);
+        }
+        self.combined_tab().and_then(|tab| {
+            tab.sections
+                .iter()
+                .any(|s| s.path.as_path() == path)
+                .then_some(candidate)
+        })
+    }
+
     /// 指针是否在上一帧绘制的指针卡片上，包括卡片与诊断之间的空隙。
     pub(super) fn lsp_in_pointer_card(&self) -> bool {
         let (x, y) = self.mouse();
         (self.lsp.card.zone.get()).is_some_and(|zone| zone.contains(x, y))
+    }
+
+    /// 复制第 `slot` 张诊断卡片中各条诊断的说明、来源与编号。
+    pub(in crate::app) fn copy_lsp_diagnostics(&mut self, slot: usize) {
+        let text = (self.lsp_entry_layout(slot).borrow().key.as_ref()).map(|(card, _)| {
+            let lines = card.entries.iter().flat_map(|entry| {
+                std::iter::once(entry.message.as_str()).chain(entry.detail.as_deref())
+            });
+            lines.collect::<Vec<_>>().join("\n")
+        });
+        if let Some(text) = text {
+            self.set_clipboard(text, false);
+            self.flash(t!("lsp-diagnostic-copied"));
+        }
     }
 
     /// 返回诊断的排版缓存：`slot` 为 0 时是指针所指的卡片，为 1 时是跳转后的卡片。
@@ -257,12 +304,15 @@ impl App {
     ///
     /// 光标正好在卡片位置时使用光标处的查询结果，否则使用卡片自己的查询；尚未应答时为假。
     pub(crate) fn lsp_quick_fix_ready(&self, card: &DiagnosticCard) -> bool {
-        self.card_actions(card.doc, card.revision, card.at)
-            .is_some_and(|actions| {
-                actions.iter().any(|(_, action)| {
-                    action.disabled.is_none() && ActionGroup::of(action) == ActionGroup::QuickFix
+        self.config_fix_at(card.doc, card.at).is_some()
+            || self
+                .card_actions(card.doc, card.revision, card.at)
+                .is_some_and(|actions| {
+                    actions.iter().any(|(_, action)| {
+                        action.disabled.is_none()
+                            && ActionGroup::of(action) == ActionGroup::QuickFix
+                    })
                 })
-            })
     }
 
     /// 返回位置 `at` 上已经查询到的代码操作。
@@ -343,9 +393,13 @@ impl App {
         self.dismiss_hover_card();
         self.dismiss_lsp_hover();
         self.dismiss_hint();
-        self.focus = crate::app::Focus::Editor;
+        self.set_focus(crate::app::Focus::Editor);
         if (self.editor.active()).is_some_and(|active| active.selection.range() != (at..at)) {
             self.select(at, at);
+        }
+        if self.active_config_fix().is_some() {
+            self.show_lsp_actions();
+            return;
         }
         match found {
             Some(found) => self.show_found_actions(found),

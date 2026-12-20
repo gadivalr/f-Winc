@@ -98,6 +98,9 @@ api! {
     1: cairo_scale(*mut c_void, f64, f64) -> ();
 }
 
+pub(super) fn available() -> bool {
+    api().is_ok()
+}
 fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Api> = OnceLock::new();
     load_api(&API, Api::load)

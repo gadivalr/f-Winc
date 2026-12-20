@@ -72,6 +72,8 @@ fn lay_in_with(
     renderer.draw(|frame| {
         let accent = Color::hex(0x3574f0);
         let mut cx = Cx {
+            code_wrap: true,
+            heading_number: None,
             frame,
             base,
             prose: FontKind::Ui,
@@ -368,13 +370,13 @@ fn code_blocks_keep_their_text_and_are_highlighted() {
 #[test]
 fn the_code_of_a_fenced_block_is_the_text_between_its_fences() {
     assert_eq!(
-        fenced_code("```rust\nfn a() {}\n\nfn b() {}\n```"),
+        fenced_code_in("```rust\nfn a() {}\n\nfn b() {}\n```", 0),
         "fn a() {}\n\nfn b() {}"
     );
     // 还没有结尾围栏：到末尾为止。
-    assert_eq!(fenced_code("```\nlet x = 1;"), "let x = 1;");
+    assert_eq!(fenced_code_in("```\nlet x = 1;", 0), "let x = 1;");
     for empty in ["```", "```\n```", "```\n"] {
-        assert_eq!(fenced_code(empty), "", "{empty:?}");
+        assert_eq!(fenced_code_in(empty, 0), "", "{empty:?}");
     }
 }
 

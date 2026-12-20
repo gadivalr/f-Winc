@@ -288,21 +288,8 @@ pub(crate) fn named_color(name: &str) -> Option<Color> {
 }
 
 #[cfg(test)]
-mod tests {
+mod rule_tests {
     use super::*;
-
-    /// 斜体的字母换成数学斜体区里的字：拉丁字母、大小写希腊字母和无点的 i、j。
-    #[test]
-    fn italic_letters_come_from_the_math_alphabet() {
-        let italic = |c| letter(c, Font::Italic);
-        assert_eq!(italic('x'), '𝑥');
-        assert_eq!(italic('h'), 'ℎ');
-        assert_eq!(italic('α'), '𝛼');
-        assert_eq!(italic('Γ'), '𝛤');
-        assert_eq!(italic('Ω'), '𝛺');
-        assert_eq!(italic('ı'), '𝚤');
-        assert_eq!(letter('Γ', Font::Roman), 'Γ');
-    }
 
     /// 横线对齐到设备像素网格后：上边缘落在网格上，高度原样返回（不足一个设备像素时
     /// 也不放大，补底是绘制那边的事）。

@@ -175,13 +175,12 @@ impl App {
                     return None;
                 }
                 let sent = session.and_then(|session| session.documents.get(&doc.id));
-                if let Some(version) = item.version
-                    && sent?.version != version
-                {
-                    return None;
-                }
-                // 服务器跟踪的文档还有未发送的修改时，编辑依据的是旧文本；不带版本的编辑同样拒绝。
-                if sent.is_some_and(|sent| sent.revision != doc.revision) {
+                // 服务器没有收到文档的当前内容时，编辑依据的是旧文本，不带版本的编辑同样拒绝。
+                let stale = match sent {
+                    Some(sent) => sent.version_stale(item.version) || sent.has_unsent_edits(doc),
+                    None => item.version.is_some() || doc.is_dirty(),
+                };
+                if stale {
                     return None;
                 }
                 open.push(OpenEdit {
@@ -276,7 +275,7 @@ impl App {
 }
 
 /// 应用以字符为单位的修改，让选区随原文本移动。
-fn apply(doc: &mut Document, changes: Vec<winc_core::Change>) {
+pub(super) fn apply(doc: &mut Document, changes: Vec<winc_core::Change>) {
     if !changes.is_empty() {
         let before = doc.selection;
         let mapped = winc_core::diff::map_positions(&changes, &[before.anchor, before.head]);

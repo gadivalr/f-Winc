@@ -176,6 +176,8 @@ pub(super) struct Job {
     /// 写入标准输入的通道：随命令登记时建立，命令启动之前到达的输入在其中排队；关闭输入、
     /// 命令不保持输入打开或命令结束时取走。
     input: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    /// 端口转发的远端 TCP 连接；非隧道任务或尚未连上时为 `None`。
+    socket: Mutex<Option<std::net::TcpStream>>,
     /// `input` 的接收端，由保持输入打开的命令在启动时取走。
     queued: Mutex<Option<mpsc::Receiver<Vec<u8>>>>,
 }
@@ -189,6 +191,20 @@ impl Job {
         if let Some(tree) = tree.as_ref() {
             tree.kill(self.reaped.load(Ordering::Relaxed));
         }
+        if let Some(socket) = self
+            .socket
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+        drop(
+            self.input
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
         // 取得锁再通知：等待的线程要么还没检查过标志，要么已经在等通知。
         let _credit = self.credit.lock().unwrap_or_else(PoisonError::into_inner);
         self.granted.notify_all();
@@ -280,6 +296,10 @@ pub fn serve(mut input: impl Read, output: impl Write + Send + 'static) -> io::R
             }
             kind::EXEC => {
                 start(frame, &output, &running);
+                Ok(())
+            }
+            kind::CONNECT => {
+                start_tunnel(frame, &output, &running);
                 Ok(())
             }
             // 命令已经结束，或没有保持输入打开：丢弃。
@@ -767,6 +787,7 @@ fn batch(payload: &[u8]) -> io::Result<Vec<u8>> {
         let result = match kind {
             // 这些类型不在读取请求的线程上直接应答，或有多帧的应答。
             kind::EXEC
+            | kind::CONNECT
             | kind::CANCEL
             | kind::READ_DIR
             | kind::BATCH
@@ -1074,11 +1095,15 @@ enum Pumped {
     Resumed,
 }
 
+/// 后台按需发送的命令单次写出的分片上限（16 KiB）：比 [`CHUNK`]（64 KiB）更小，让前台交互
+/// 请求（列目录、打开文件等）能在相邻分片之间更快插队，减少高延迟 SSH 连接上的队头阻塞。
+const PACED_CHUNK: usize = 16 << 10;
+
 /// 在新线程上把 `pipe` 的内容分段写成来源为 `stream` 的 [`kind::CHUNK`]，直到管道关闭；`to` 是
 /// 请求号和写应答的一端。
 ///
-/// `pace` 给出时输出按需发送：每段发出之前等对端允许（[`Job::credit`]），命令被要求结束时不再
-/// 读取。进展经 `progress` 报告。
+/// `pace` 给出时输出按需发送：每段发出之前等对端允许（[`Job::credit`]），写帧时通过
+/// [`Replies::lock_last`] 让位给前台请求，命令被要求结束时不再读取。进展经 `progress` 报告。
 fn pump(
     mut pipe: impl Read + Send + 'static,
     stream: u8,
@@ -1088,8 +1113,9 @@ fn pump(
 ) -> thread::JoinHandle<()> {
     let (output, pace) = (Arc::clone(output), pace.cloned());
     let reports = progress.clone();
+    let chunk = if pace.is_some() { PACED_CHUNK } else { CHUNK };
     let mut run = move || {
-        let mut buffer = vec![0; CHUNK];
+        let mut buffer = vec![0; chunk];
         loop {
             let read = match pipe.read(&mut buffer) {
                 Ok(0) => return,
@@ -1103,7 +1129,11 @@ fn pump(
                 return;
             }
             let payload = Writer::default().u8(stream).bytes(&buffer[..read]).finish();
-            let mut output = output.lock();
+            let mut output = if pace.is_some() {
+                output.lock_last()
+            } else {
+                output.lock()
+            };
             let sent = wire::write_frame(&mut *output, kind::CHUNK, id, &payload);
             // 连接已断开：不再读取，命令随后被强制结束。
             if sent.and_then(|()| output.flush()).is_err() {
@@ -1198,4 +1228,239 @@ fn run_builtin(
     }
     let succeeded = worker.join().unwrap_or(false);
     Ok(Writer::default().u8(1).u32(u32::from(!succeeded)).finish())
+}
+
+/// 连接远端目标主机和端口的超时时间（秒）。
+const TUNNEL_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// 端口转发隧道单次读取缓冲区大小（64 KiB）。
+const TUNNEL_CHUNK: usize = 64 << 10;
+
+/// 登记并启动一条 TCP 端口转发隧道（[`kind::CONNECT`]）。
+///
+/// 在收到帧的线程上先行登记任务与输入通道，避免紧随其后的 [`kind::INPUT`] / [`kind::CANCEL`]
+/// 在远端连接尚未建立时丢失。
+fn start_tunnel(frame: Frame, output: &Output, running: &Running) {
+    let id = frame.id;
+    let job = Arc::new(Job::default());
+    let (tx, rx) = mpsc::channel();
+    *job.input.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+    *job.queued.lock().unwrap_or_else(PoisonError::into_inner) = Some(rx);
+    *job.credit.lock().unwrap_or_else(PoisonError::into_inner) = wire::WINDOW;
+    running
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(id, Arc::clone(&job));
+    let output = Arc::clone(output);
+    let running = Arc::clone(running);
+    thread::spawn(move || {
+        match run_tunnel(&frame.payload, id, &output, &job) {
+            Ok(true) => {}
+            Ok(false) => {
+                let err = io::Error::new(io::ErrorKind::Interrupted, "cancelled");
+                let _ = reply(&output, id, Err(err));
+            }
+            Err(err) => {
+                let _ = reply(&output, id, Err(err));
+            }
+        }
+        job.cancel();
+        running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    });
+}
+
+/// 连接到目标地址并双向转发数据，收到远端 EOF 后应答 [`kind::OK`] 并等待写半部结束。
+/// 返回是否已回送过终结帧（[`kind::OK`]）；返回 `Ok(false)` 表示被取消、尚未回送终结帧。
+fn run_tunnel(payload: &[u8], id: u32, output: &Output, job: &Arc<Job>) -> io::Result<bool> {
+    let mut input = Reader::new(payload);
+    let host = std::str::from_utf8(input.bytes()?)
+        .map_err(|_| wire::invalid("host not utf-8"))?
+        .to_owned();
+    let port = u16::try_from(input.u32()?).map_err(|_| wire::invalid("port out of range"))?;
+    input.finish()?;
+
+    if job.cancelled.load(Ordering::Relaxed) {
+        return Ok(false);
+    }
+    let mut stream = connect_remote(&host, port)?;
+    let _ = stream.set_nodelay(true);
+    // Windows 上 `shutdown(Both)` 不一定唤醒阻塞中的 `recv`，设短超时以便及时感知取消。
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    let mut write_half = stream.try_clone()?;
+    {
+        let mut slot = job.socket.lock().unwrap_or_else(PoisonError::into_inner);
+        *slot = Some(stream.try_clone()?);
+    }
+    if job.cancelled.load(Ordering::Relaxed) {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        return Ok(false);
+    }
+
+    let rx = job
+        .queued
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let writer = thread::spawn(move || {
+        if let Some(rx) = rx {
+            while let Ok(data) = rx.recv() {
+                if write_half.write_all(&data).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = write_half.shutdown(std::net::Shutdown::Write);
+    });
+
+    let mut buf = vec![0u8; TUNNEL_CHUNK];
+    let read_result = loop {
+        match stream.read(&mut buf) {
+            Ok(0) => {
+                let _ = reply(output, id, Ok(Vec::new()));
+                break Ok(true);
+            }
+            Ok(n) => {
+                if !tunnel_credit(job, n) {
+                    break Ok(false);
+                }
+                if let Err(err) = write_frame(output, kind::CHUNK, id, &buf[..n]) {
+                    break Err(err);
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if job.cancelled.load(Ordering::Relaxed) {
+                    break Ok(false);
+                }
+            }
+            Err(_) if job.cancelled.load(Ordering::Relaxed) => break Ok(false),
+            Err(err) => break Err(err),
+        }
+    };
+    if !matches!(read_result, Ok(true)) {
+        // 先关连接与输入通道让写线程立即退出，由调用方统一回送终结错误帧。
+        job.cancel();
+    }
+    // 远端关闭写半部（`OK`）后保留任务登记，等待客户端写完并发送 `INPUT_END` 或 `CANCEL`。
+    let _ = writer.join();
+    read_result
+}
+
+/// 解析并连接到远端 `host:port`（每个候选地址最多等待 [`TUNNEL_CONNECT_TIMEOUT`]）。
+fn connect_remote(host: &str, port: u16) -> io::Result<std::net::TcpStream> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let mut last_err = None;
+    for addr in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&addr, TUNNEL_CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "no address")))
+}
+
+/// 隧道发送前等待对端流控额度，返回是否允许继续发送。
+fn tunnel_credit(job: &Job, bytes: usize) -> bool {
+    let mut credit = job.credit.lock().unwrap_or_else(PoisonError::into_inner);
+    while *credit < bytes && !job.cancelled.load(Ordering::Relaxed) {
+        credit = job
+            .granted
+            .wait(credit)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+    if job.cancelled.load(Ordering::Relaxed) {
+        return false;
+    }
+    *credit -= bytes;
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct SharedSink(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SharedSink {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn paced_pump_uses_small_chunks_and_yields_to_waiting_foreground_writer() {
+        let sink = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let output: Output = Arc::new(Replies {
+            writer: Mutex::new(Box::new(SharedSink(Arc::clone(&sink)))),
+            waiting: Mutex::new(1),
+            idle: Condvar::new(),
+        });
+        let job = Arc::new(Job::default());
+        *job.credit.lock().unwrap() = wire::WINDOW;
+
+        let (progress, _rx) = mpsc::channel();
+        let total = PACED_CHUNK * 2 + 5;
+        let handle = pump(
+            io::Cursor::new(vec![b'x'; total]),
+            kind::STDOUT,
+            (7, &output),
+            Some(&job),
+            progress,
+        );
+
+        // 等待 pump 至少消费了第一段 credit 并阻塞在 `lock_last()` 上；只要前台 `waiting > 0`，
+        // 就不应向连接写出任何帧。
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while *job.credit.lock().unwrap() == wire::WINDOW && Instant::now() < deadline {
+            thread::yield_now();
+        }
+        assert_eq!(
+            *job.credit.lock().unwrap(),
+            wire::WINDOW - PACED_CHUNK,
+            "first chunk should be bounded to PACED_CHUNK"
+        );
+        assert!(
+            sink.lock().unwrap().is_empty(),
+            "paced pump must yield while a foreground writer is waiting"
+        );
+
+        // 释放前台等待计数后，所有分片正常写出。
+        {
+            let mut waiting = output.waiting.lock().unwrap();
+            *waiting = 0;
+            output.idle.notify_all();
+        }
+        handle.join().unwrap();
+
+        let bytes = sink.lock().unwrap();
+        let mut cursor = io::Cursor::new(bytes.as_slice());
+        let mut frames = 0usize;
+        let mut payload_bytes = 0usize;
+        while (cursor.position() as usize) < bytes.len() {
+            let frame = wire::read_frame(&mut cursor).unwrap().unwrap();
+            assert_eq!(frame.kind, kind::CHUNK);
+            assert_eq!(frame.id, 7);
+            let mut reader = Reader::new(&frame.payload);
+            assert_eq!(reader.u8().unwrap(), kind::STDOUT);
+            let data = reader.bytes().unwrap();
+            assert!(data.len() <= PACED_CHUNK);
+            payload_bytes += data.len();
+            frames += 1;
+        }
+        assert_eq!(frames, 3);
+        assert_eq!(payload_bytes, total);
+        assert_eq!(*job.credit.lock().unwrap(), wire::WINDOW - total);
+    }
 }

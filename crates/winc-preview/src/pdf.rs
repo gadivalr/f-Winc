@@ -1,12 +1,11 @@
 //! PDF 的逐页渲染：用系统的 PDF 渲染器（macOS 的 CoreGraphics、Windows 的
-//! `Windows.Data.Pdf`、Linux 的 Poppler/Cairo）把一页画成指定大小的位图，只做预览，不解析文字和链接；目录（书签）由
-//! [`outline`] 直接读文件得到。
+//! `Windows.Data.Pdf`）把一页画成指定大小的位图，只做预览，不解析文字和链接。其他平台（Linux、
+//! BSD）调用 poppler-utils 的命令行工具 `pdfinfo`、`pdftoppm`，没有安装时打开文档返回提示安装的
+//! 原因。目录（书签）由 [`outline`] 直接读文件得到。
 //!
-//! macOS 和 Windows 按路径打开时只读取页数和各页大小；Linux 为允许源文件被重写而读入内存。
-//! 远端主机上的文件整份读进内存（[`read`]）后打开。Windows
+//! 按路径打开时只读取页数和各页大小。远端主机上的文件整份读进内存（[`read`]）后打开。Windows
 //! 按路径打开时，文档存续期间系统映射着整个文件，其他程序无法改写它。系统的 PDF 对象只能在打开
-//! 文档的线程上使用（[`Document`]），调用方通常为每个 PDF 启动一个渲染线程。其他平台不支持，
-//! [`supported`] 返回 `false`。
+//! 文档的线程上使用（[`Document`]），调用方通常为每个 PDF 启动一个渲染线程。
 
 use std::path::Path;
 
@@ -16,11 +15,6 @@ mod objects;
 mod outline;
 pub use outline::{OutlineItem, outline, read_outline};
 
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-use linux as platform;
-
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
@@ -29,6 +23,47 @@ use mac as platform;
 mod win;
 #[cfg(windows)]
 use win as platform;
+#[cfg(not(any(target_os = "macos", windows)))]
+mod poppler;
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+use poppler as platform;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::*;
+    pub(super) enum Document {
+        Native(linux::Document),
+        Tools(poppler::Document),
+    }
+    impl Document {
+        pub(super) fn open(path: &Path) -> Result<(Self, Vec<PageSize>), String> {
+            if linux::available() {
+                linux::Document::open(path).map(|(d, p)| (Self::Native(d), p))
+            } else {
+                poppler::Document::open(path).map(|(d, p)| (Self::Tools(d), p))
+            }
+        }
+        pub(super) fn from_bytes(bytes: &[u8]) -> Result<(Self, Vec<PageSize>), String> {
+            if linux::available() {
+                linux::Document::from_bytes(bytes).map(|(d, p)| (Self::Native(d), p))
+            } else {
+                poppler::Document::from_bytes(bytes).map(|(d, p)| (Self::Tools(d), p))
+            }
+        }
+        pub(super) fn render(
+            &self,
+            index: usize,
+            width: u32,
+            height: u32,
+        ) -> Result<Pixels, String> {
+            match self {
+                Self::Native(d) => d.render(index, width, height),
+                Self::Tools(d) => d.render(index, width, height),
+            }
+        }
+    }
+}
 
 /// 一页的大小（点，1/72 英寸）：已按页面的旋转换算，宽高是显示时的方向。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,11 +82,6 @@ pub const MAX_SIDE: u32 = 16384;
 
 /// 读进内存的 PDF 的大小上限（256 MiB），同 `table::MAX_FILE`。
 const MAX_FILE: u64 = crate::table::MAX_FILE;
-
-/// 当前平台能否预览 PDF：macOS、Windows 与 Linux 支持；Linux 需要 Poppler/Cairo。
-pub fn supported() -> bool {
-    cfg!(any(target_os = "macos", windows, target_os = "linux"))
-}
 
 /// `path` 是否是 PDF 文件（按扩展名判断）。
 pub fn is_pdf(path: &Path) -> bool {
@@ -79,7 +109,6 @@ pub fn read(path: &Path) -> Result<Vec<u8>, String> {
 
 /// 打开的 PDF 文档；只能在打开它的线程上使用。
 pub struct Document {
-    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     inner: platform::Document,
     /// 各页的大小，按页序排列。
     pages: Vec<PageSize>,
@@ -91,21 +120,13 @@ impl Document {
     /// 系统的渲染器打不开远端主机上的文件：用 [`read`] 读入后由 [`Document::from_bytes`] 打开。
     /// Windows 上文档存续期间系统映射着整个文件，其他程序无法截断或改写它
     /// （`ERROR_USER_MAPPED_FILE`）；需要文件保持可写时同样读入后打开。
-    /// Linux 将不超过 256 MiB 的文件读入内存，使源文件可以被其他程序替换。
     ///
     /// # Errors
     ///
-    /// 当前平台不支持、文件无法读取、不是有效的 PDF、加密或没有页时返回给用户看的原因。
+    /// 文件无法读取、不是有效的 PDF、加密或没有页，或需要的 poppler-utils 没有安装时返回给用户看
+    /// 的原因。
     pub fn open(path: &Path) -> Result<Document, String> {
-        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-        {
-            Self::with_pages(platform::Document::open(path)?)
-        }
-        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-        {
-            let _ = path;
-            Err(winc_i18n::t!("preview-pdf-unsupported").to_owned())
-        }
+        Self::with_pages(platform::Document::open(path)?)
     }
 
     /// 打开内存中的 PDF 内容 `bytes`，读出页数和各页大小。
@@ -114,19 +135,10 @@ impl Document {
     ///
     /// 同 [`Document::open`]。
     pub fn from_bytes(bytes: &[u8]) -> Result<Document, String> {
-        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-        {
-            Self::with_pages(platform::Document::from_bytes(bytes)?)
-        }
-        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-        {
-            let _ = bytes;
-            Err(winc_i18n::t!("preview-pdf-unsupported").to_owned())
-        }
+        Self::with_pages(platform::Document::from_bytes(bytes)?)
     }
 
     /// 由系统打开的结果创建；没有页时返回原因。
-    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     fn with_pages((inner, pages): (platform::Document, Vec<PageSize>)) -> Result<Document, String> {
         if pages.is_empty() {
             return Err(winc_i18n::t!("preview-pdf-empty").to_owned());
@@ -147,7 +159,7 @@ impl Document {
     /// # Errors
     ///
     /// 页号超出范围、尺寸为 0 或超过 [`MAX_SIDE`]、系统渲染失败，或渲染结果的大小与请求不符时
-    /// 返回原因。Linux 另限制每页最多 1700 万像素。
+    /// 返回原因。
     pub fn render(&self, index: usize, width: u32, height: u32) -> Result<Pixels, String> {
         if index >= self.pages.len() {
             return Err(winc_i18n::t!("preview-pdf-render-failed").to_owned());
@@ -155,21 +167,14 @@ impl Document {
         if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
             return Err(winc_i18n::t!("preview-pdf-render-failed").to_owned());
         }
-        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-        {
-            let pixels = self.inner.render(index, width, height)?;
-            let size = (width as usize) * (height as usize) * 4;
-            if (pixels.width, pixels.height) != (width, height) || pixels.rgba.len() != size {
-                return Err(winc_i18n::t!("preview-pdf-render-failed").to_owned());
-            }
-            Ok(pixels)
+        let pixels = self.inner.render(index, width, height)?;
+        let size = (width as usize) * (height as usize) * 4;
+        if (pixels.width, pixels.height) != (width, height) || pixels.rgba.len() != size {
+            return Err(winc_i18n::t!("preview-pdf-render-failed").to_owned());
         }
-        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-        {
-            Err(winc_i18n::t!("preview-pdf-unsupported").to_owned())
-        }
+        Ok(pixels)
     }
 }
 
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(test, not(windows)))]
 mod tests;

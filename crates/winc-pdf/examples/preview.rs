@@ -39,6 +39,8 @@ fn main() {
     let mut y = 0.0;
     renderer.draw(|frame| {
         let mut cx = Cx {
+            code_wrap: true,
+            heading_number: None,
             frame,
             base: 16.0,
             prose: cpui_render::FontKind::Custom(1),
@@ -97,7 +99,7 @@ fn main() {
                     }
                     Item::Corners { rect, color, radii } => {
                         let r = cpui_render::Rect::new(rect.x + 20.0, rect.y + y, rect.w, rect.h);
-                        frame.rect_corners(r, *radii, *color, clip);
+                        frame.rect_clipped(r, *radii, *color, clip);
                     }
                     Item::Text {
                         x,

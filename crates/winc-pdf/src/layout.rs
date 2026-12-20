@@ -95,6 +95,8 @@ fn typeset(
         let syntax = &options.syntax;
         let token = |kind| syntax(kind);
         let mut cx = Cx {
+            code_wrap: true,
+            heading_number: None,
             frame,
             base: body,
             prose: options.prose,

@@ -1247,6 +1247,7 @@ mod tests {
         let mut out = String::new();
         image_item(
             &Item::Image {
+                title: None,
                 rect: Rect::new(10.0, 20.0, 80.0, 60.0),
                 path,
                 at: None,

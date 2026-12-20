@@ -28,9 +28,12 @@ pub(crate) mod pdf;
 pub(crate) mod picker;
 pub(super) mod places;
 pub(crate) mod project;
+pub(crate) mod project_icon;
 pub(super) mod recent;
+pub(super) mod related;
 pub(crate) mod search_dialog;
 pub(super) mod session;
+mod startup_view;
 pub(super) mod tab_drag;
 pub(crate) mod tab_names;
 pub(crate) mod tab_switch;
@@ -84,6 +87,8 @@ pub(crate) struct DiskState {
     pub(in crate::app) open_alone: Option<PathBuf>,
     /// 正在提示可打开的项目文件（见 `App::sync_project_offer`）。
     pub(in crate::app) project_offer: Option<PathBuf>,
+    /// 侧栏项目徽章显示的仓库图标（`.winc/icon.*`）。
+    pub(in crate::app) project_icon: project_icon::ProjectIconState,
     /// 已收到目录变化通知后，统一处理变化的时刻。
     pub(in crate::app) changes_due: Option<Instant>,
     /// 正在后台重读的、被其他程序修改的文件。
@@ -96,6 +101,8 @@ pub(crate) struct DiskState {
     pub(in crate::app) file_work: workspace::file_work::FileWork,
     /// 正在后台比较的文件树中的两个文件（见 [`App::poll_file_compares`]）。
     pub(in crate::app) compares: workspace::compare::FileCompares,
+    /// 正在后台查找的相关文件（见 [`App::poll_related_file`]）。
+    pub(in crate::app) related: Option<workspace::related::RelatedSearch>,
     /// 逐个执行远端文件改动的线程的任务队列（见 [`App::spawn_ordered_then`]）；尚未创建时为
     /// `None`。
     pub(in crate::app) ordered: Option<mpsc::Sender<OrderedTask>>,

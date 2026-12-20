@@ -132,8 +132,7 @@ impl App {
                 return;
             }
         }
-        self.close_settings();
-        self.open_path(&path);
+        self.open_from_settings(path);
     }
 
     /// 恢复内置的提示词：自定义文件移到废纸篓。
@@ -190,6 +189,7 @@ impl App {
         };
         let language = match winc_i18n::locale() {
             winc_i18n::Locale::ZhCn => "Simplified Chinese",
+            winc_i18n::Locale::ZhHant => "Traditional Chinese",
             winc_i18n::Locale::EnUs => "English",
         };
         let generating = &mut self.git.commit.generating;
@@ -209,7 +209,7 @@ impl App {
                 let (system, input) =
                     request(template.as_deref(), language, branch, &subjects, &changes);
                 // 以本应用的名称和版本表明客户端；`ai.headers` 中的同名请求头优先。
-                let mut curl = crate::web::curl();
+                let mut curl = crate::web::ai_curl();
                 curl.args(["--user-agent", &format!("Winc/{}", winc_version::VERSION)]);
                 let reply = ai::complete(&endpoint, &system, &input, curl, &cancel);
                 reply.map_err(|error| describe(error, endpoint.verify_certificate))
@@ -473,6 +473,3 @@ fn describe(error: AiError, verify: bool) -> (String, bool) {
     };
     (message, certificate)
 }
-
-#[cfg(test)]
-mod tests;

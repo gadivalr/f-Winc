@@ -92,12 +92,6 @@ impl LatexBuilds {
         }
     }
 
-    /// 是否有编译正在进行。
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn running(&self) -> bool {
-        self.builds.values().any(|b| b.running.is_some())
-    }
-
     /// 设置的 TeX 程序改了，丢掉找到的程序。
     pub(crate) fn forget_tool(&mut self) {
         self.generation += 1;
@@ -167,8 +161,7 @@ impl App {
         if !matches!(
             doc.preview_kind(),
             Some(PreviewKind::Latex | PreviewKind::Typst)
-        ) || !winc_preview::pdf::supported()
-        {
+        ) {
             return None;
         }
         let path = doc.path.clone().filter(|p| latex::compiles_here(p))?;
@@ -784,8 +777,7 @@ impl App {
             return;
         };
         let top = ((v - SYNC_LEAD) / size.height as f32).clamp(0.0, 1.0);
-        if let Some(y) = self.preview.pdf.place_y(page, top) {
-            self.preview.pdf.scroll = y.clamp(0.0, self.preview.pdf.max_scroll());
+        if self.preview.pdf.scroll_to_place(page, top) {
             self.preview.latex.synced = Some(key);
             self.request_redraw();
         }
@@ -828,7 +820,7 @@ impl App {
             let text = doc.text();
             let line = line.min(text.line_count().saturating_sub(1));
             let pos = text.line_col_to_pos(line, 0);
-            app.focus = crate::app::Focus::Editor;
+            app.set_focus(crate::app::Focus::Editor);
             app.scroll_to_line(line, 1.0 / 3.0, true);
             app.select(pos, pos);
             app.request_redraw();

@@ -521,7 +521,9 @@ impl App {
                     self.save_by_id(id);
                 }
             }
-            _ => self.save_active(),
+            _ => {
+                self.run_action(crate::keymap::Action::Save);
+            }
         }
     }
 
@@ -548,8 +550,15 @@ impl App {
             self.save_document(id, Some(to));
             return;
         }
+        let private = self.is_user_config(&to);
+        if private && !self.check_user_config_encoding(doc.encoding) {
+            return;
+        }
+        let Some(doc) = self.vim_document() else {
+            return;
+        };
         let name = winc_editor::display_name(&to).into_owned();
-        match doc.write_copy(&to) {
+        match doc.write_copy(&to, private) {
             Ok(()) => {
                 if let Some(workspace) = &mut self.editor.workspace {
                     workspace.refresh_paths(std::slice::from_ref(&to));
@@ -578,6 +587,7 @@ impl App {
         self.save_then_close(SavePrompt {
             request: Some(request),
             dirty: vec![id],
+            keep: Vec::new(),
         });
     }
 
@@ -772,11 +782,14 @@ impl App {
         };
         self.finish_name_input();
         self.overlays.picker.places = None;
+        self.overlays.picker.log_choices = None;
         self.overlays.picker.branch_rows = None;
         self.overlays.picker.location_rows = None;
         self.overlays.picker.folders = false;
         self.overlays.picker.recent_files = false;
         self.overlays.picker.languages = false;
+        self.overlays.picker.wsl_distros = false;
+        self.overlays.picker.snippets = false;
         self.overlays.picker.python = None;
         self.overlays.picker.notices = false;
         self.overlays.picker.remote = None;
@@ -789,7 +802,7 @@ impl App {
         self.overlays.picker.input.set_text("");
         self.overlays.picker.selected = 0;
         self.overlays.picker.scroll = 0.0;
-        self.focus = Focus::Picker;
+        self.set_focus(Focus::Picker);
         self.picker_refresh();
         self.relayout();
         self.reset_blink();
@@ -864,7 +877,7 @@ impl App {
             }
             return;
         }
-        self.focus = Focus::Editor;
+        self.set_focus(Focus::Editor);
         self.vim_feed(keys);
         if keys == ":" {
             self.edit_field(|field| field.insert("s/e/E/g"));
@@ -889,7 +902,7 @@ impl App {
                     VimMapMode::Operator => Mode::OperatorPending,
                 };
                 let to = match named_action(&mapping.to) {
-                    Some(_) => Mapped::Command(mapping.to.clone()),
+                    Some(action) => Mapped::Command(action.english().to_owned()),
                     None => Mapped::Keys(notation::parse(&expand(&mapping.to))),
                 };
                 Mapping {
@@ -941,10 +954,13 @@ impl App {
     }
 }
 
-/// 返回英文名为 `name` 的命令，不区分大小写。
+/// 返回英文名或当前界面语言中的名称为 `name` 的命令，英文名优先，不区分大小写，不计末尾的省略号。
 fn named_action(name: &str) -> Option<Action> {
-    let actions = crate::app::palette().iter().copied();
-    actions
-        .into_iter()
-        .find(|action| action.english().eq_ignore_ascii_case(name.trim()))
+    let plain = |name: &str| name.trim().trim_end_matches(['…', '.']).to_lowercase();
+    let name = plain(name);
+    let find = |of: fn(Action) -> &'static str| {
+        let mut actions = crate::app::palette().iter().copied();
+        actions.find(|&action| plain(of(action)) == name)
+    };
+    find(Action::english).or_else(|| find(Action::title))
 }

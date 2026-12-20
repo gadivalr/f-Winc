@@ -100,7 +100,6 @@ fn broken_files_report_why() {
     let _ = std::fs::remove_file(&path);
     assert!(is_pdf(Path::new("报告.PDF")));
     assert!(!is_pdf(Path::new("报告.pdfx")));
-    assert!(supported());
 }
 
 /// 管道和超过大小上限的文件不读入，说明原因。

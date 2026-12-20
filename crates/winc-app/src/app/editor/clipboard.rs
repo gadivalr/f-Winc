@@ -9,10 +9,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use winc_preview::image::Pixels;
 
+// 位图转 RGBA 只有 Windows 的剪贴板用，其他平台上只在测试中编译。
+#[cfg(any(windows, test))]
+mod dib;
+
 /// 剪贴板中的图片。大图编码为 PNG 需要时间，可以留到后台线程上再编码（[`Self::into_png`]）。
 pub(crate) enum ClipImage {
     /// 已经是 PNG。
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    #[cfg_attr(not(any(test, target_os = "macos", windows)), allow(dead_code))]
     Png(Vec<u8>),
     /// RGBA 像素，每像素 4 字节，逐行排列。
     #[cfg_attr(any(test, target_os = "macos"), allow(dead_code))]
@@ -56,7 +60,7 @@ pub(crate) struct Clipboard {
     #[cfg(test)]
     pub copied_image: Option<Vec<u8>>,
     /// 测试中代替 PRIMARY 选区的文本。
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub primary: Option<String>,
     /// 测试中让写入失败，原有内容不变，如同无法访问系统剪贴板。
     #[cfg(test)]
@@ -259,9 +263,13 @@ impl Clipboard {
         }
         #[cfg(not(test))]
         {
-            self.system()
+            let files = self
+                .system()
                 .and_then(|system| system.get().file_list().ok())
-                .unwrap_or_default()
+                .unwrap_or_default();
+            #[cfg(all(unix, not(target_os = "macos")))]
+            let files = files.into_iter().map(strip_uri_list_cr).collect();
+            files
         }
     }
 
@@ -297,7 +305,7 @@ impl Clipboard {
 
     /// 把 `text` 写入 PRIMARY 选区（X11 与 Wayland 上选中即可中键粘贴的那份），不改变剪贴板；
     /// 返回是否写入。合成器不支持该选区时不写入。
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(target_os = "linux")]
     pub(in crate::app) fn set_primary(&mut self, text: String) -> bool {
         #[cfg(test)]
         {
@@ -325,8 +333,8 @@ impl Clipboard {
 
     /// 返回剪贴板中的图片，还没有编码时不编码（见 [`ClipImage`]）；没有时返回 `None`。
     ///
-    /// macOS 上直接取出剪贴板中的 PNG（只有 TIFF 时由系统转换）；其他平台上 arboard 给出 RGBA
-    /// 像素。
+    /// macOS 上直接取出剪贴板中的 PNG（只有 TIFF 时由系统转换）；Windows 上优先取注册格式
+    /// `"PNG"`，没有时把位图转成 RGBA；其他平台上 arboard 给出 RGBA 像素。
     pub(in crate::app) fn image(&mut self) -> Option<ClipImage> {
         #[cfg(test)]
         {
@@ -336,7 +344,21 @@ impl Clipboard {
         {
             crate::macos::pasteboard_png().map(ClipImage::Png)
         }
-        #[cfg(all(not(test), not(target_os = "macos")))]
+        #[cfg(all(not(test), windows))]
+        {
+            match crate::windows::clipboard_image()? {
+                crate::windows::ClipboardImage::Png(png) => Some(ClipImage::Png(png)),
+                crate::windows::ClipboardImage::Dib(dib) => {
+                    let (width, height, bytes) = dib::to_rgba(&dib)?;
+                    Some(ClipImage::Rgba {
+                        width,
+                        height,
+                        bytes,
+                    })
+                }
+            }
+        }
+        #[cfg(all(not(test), not(target_os = "macos"), not(windows)))]
         {
             let image = self.system()?.get_image().ok()?;
             Some(ClipImage::Rgba {
@@ -349,7 +371,7 @@ impl Clipboard {
 
     /// 剪贴板中是否有图片。
     ///
-    /// macOS 上不取出数据；其他平台上需要解码一次。
+    /// macOS 和 Windows 上只问系统有没有图片的格式，不取出数据；其他平台上需要解码一次。
     pub(in crate::app) fn has_image(&mut self) -> bool {
         #[cfg(test)]
         {
@@ -359,7 +381,11 @@ impl Clipboard {
         {
             crate::macos::pasteboard_has_image()
         }
-        #[cfg(all(not(test), not(target_os = "macos")))]
+        #[cfg(all(not(test), windows))]
+        {
+            crate::windows::clipboard_has_image()
+        }
+        #[cfg(all(not(test), not(target_os = "macos"), not(windows)))]
         {
             self.system()
                 .is_some_and(|system| system.get_image().is_ok())
@@ -373,5 +399,16 @@ impl Clipboard {
             self.system = arboard::Clipboard::new().ok();
         }
         self.system.as_mut()
+    }
+}
+
+/// 去掉路径末尾的一个 `\r`：`text/uri-list` 的行尾是 `\r\n`，`arboard` 只按 `\n` 切分，`\r` 留在
+/// 路径中。
+#[cfg(all(unix, not(target_os = "macos"), not(test)))]
+fn strip_uri_list_cr(path: PathBuf) -> PathBuf {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    match path.as_os_str().as_bytes().strip_suffix(b"\r") {
+        Some(stripped) => std::ffi::OsString::from_vec(stripped.to_vec()).into(),
+        None => path,
     }
 }

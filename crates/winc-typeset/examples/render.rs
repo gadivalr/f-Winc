@@ -83,6 +83,8 @@ fn main() {
     renderer.draw(|frame| {
         let math_specs = [math_spec.clone()];
         let mut cx = Cx {
+            code_wrap: true,
+            heading_number: None,
             frame,
             base: 16.0,
             prose: cpui_render::FontKind::Ui,
@@ -141,7 +143,7 @@ fn main() {
                     }
                     Item::Corners { rect, color, radii } => {
                         let r = cpui_render::Rect::new(rect.x, rect.y + y, rect.w, rect.h);
-                        frame.rect_corners(r, *radii, *color, clip);
+                        frame.rect_clipped(r, *radii, *color, clip);
                     }
                     Item::Text {
                         x,

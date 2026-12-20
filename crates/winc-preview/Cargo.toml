@@ -22,6 +22,7 @@ zeno.workspace = true
 encoding_rs.workspace = true
 chardetng.workspace = true
 winc-backend.workspace = true
+winc-core.workspace = true
 winc-i18n.workspace = true
 
 # Linux: use the system Poppler/Cairo runtime without requiring development packages.

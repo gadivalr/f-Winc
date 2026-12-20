@@ -112,13 +112,25 @@ fn moved(item: Item, dy: f32) -> Item {
             color,
             radii,
         },
-        Item::Image { rect, path, at } => Item::Image {
+        Item::Image {
+            rect,
+            path,
+            at,
+            title,
+        } => Item::Image {
             rect: shifted(rect, dy),
+            title,
             path,
             at,
         },
-        Item::Link { rect, url, text } => Item::Link {
+        Item::Link {
+            rect,
+            url,
+            text,
+            title,
+        } => Item::Link {
             rect: shifted(rect, dy),
+            title,
             url,
             text,
         },
@@ -140,11 +152,15 @@ fn moved(item: Item, dy: f32) -> Item {
             text,
             diagram,
             command,
+            source,
+            chars,
         } => Item::Code {
             rect: shifted(rect, dy),
             text,
             diagram,
             command,
+            source,
+            chars,
         },
         Item::Table {
             rect,
