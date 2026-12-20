@@ -37,6 +37,7 @@ impl Action {
             | InstallShellCommand
             | UninstallShellCommand => Group::General,
             NewFile
+            | PaperTable
             | TemplateInforme
             | TemplateTesis
             | TemplateArticulo

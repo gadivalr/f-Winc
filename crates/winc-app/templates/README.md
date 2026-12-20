@@ -24,3 +24,39 @@ Si el corrector se desactivó al faltar el diccionario, vuelve a activarlo desde
 
 La revisión omite comandos y fórmulas comunes, bloques de código y direcciones web.
 Las macros personalizadas y algunos nombres propios pueden generar avisos.
+
+## Figuras
+
+Guarda primero el archivo `.tex` y carga `\usepackage{graphicx}`.
+Con **Ctrl+V**, una captura se guarda en `figuras/` junto al documento.
+WinX genera una figura centrada al 80 % del ancho disponible y deja seleccionado
+el pie de figura. Los nombres repetidos reciben un sufijo numérico.
+
+También puedes copiar archivos PNG, JPG, JPEG o PDF. Si ya están en la carpeta
+del documento o una subcarpeta y su ruta es compatible, se referencian directamente.
+Las imágenes externas se copian a `figuras/` (hasta 64 MiB por archivo).
+
+Dentro de `\includegraphics{}`, pegar una imagen inserta solo la ruta.
+Al escribir `\includegraphics[width=\linewidth]{figuras/` se muestran las
+opciones de esa carpeta. Acepta una sugerencia con **Tab** o **Enter**.
+Las rutas se calculan desde el archivo abierto. En proyectos con capítulos en
+subcarpetas, comprueba la ruta desde el archivo principal al compilar.
+
+## Tablas estilo paper
+
+1. Coloca el cursor en una línea vacía del código LaTeX. También puedes seleccionar
+   varias filas de datos separados por tabulaciones, incluida la cabecera.
+2. Busca **Tabla paper** en la paleta de comandos. Se abre un borrador Markdown
+   en vista editable. Cambia el título y las celdas. Usa **Tab** para avanzar y
+   el menú de la tabla para insertar filas o columnas y cambiar su alineación.
+3. Ejecuta **Tabla paper** de nuevo desde el borrador o elige **Insertar tabla
+   en LaTeX** en el submenú de tabla. La selección original se sustituye por el
+   código generado. Puedes deshacerlo con **Ctrl+Z**.
+
+Las plantillas incluyen `booktabs` para las tres reglas horizontales. En otros
+documentos añade `\usepackage{booktabs}` al preámbulo para usar el mismo estilo.
+Sin ese paquete se usan líneas simples. El contenido de las celdas se trata como
+texto y se escapan los caracteres especiales de LaTeX.
+
+Puedes actualizar la tabla desde la misma pestaña de borrador mientras el código
+original no haya cambiado. La vinculación dura solo durante esa sesión.

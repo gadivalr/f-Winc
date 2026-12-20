@@ -170,3 +170,110 @@ fn spelling_replacement_is_undoable() {
         "¡Qué ortografia!"
     );
 }
+
+#[test]
+fn latex_figure_paste_and_paths() {
+    let dir = sample_folder("latex-figure-paste");
+    let path = dir.join("main.tex");
+    std::fs::write(&path, "").unwrap();
+    let mut app = app_with(&path, false);
+    app.clipboard.copied_image = Some(b"first".to_vec());
+    app.paste();
+    let doc = app.editor.active().unwrap();
+    assert_eq!(
+        doc.text_range(doc.selection.from(), doc.selection.to())
+            .unwrap(),
+        "Descripción de la figura"
+    );
+    assert!(
+        doc.text()
+            .rope()
+            .unwrap()
+            .to_string()
+            .contains(r"\includegraphics[width=0.8\linewidth]{figuras/imagen.png}")
+    );
+    let end = doc.text().end_pos();
+    app.select(end, end);
+    app.run(Command::Paste(r"\includegraphics{}".into()));
+    let end = app.editor.active().unwrap().text().end_pos() - 1;
+    app.select(end, end);
+    app.paste();
+    assert_eq!(
+        std::fs::read(dir.join("figuras/imagen.png")).unwrap(),
+        b"first"
+    );
+    assert!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string()
+            .ends_with(r"\includegraphics{figuras/imagen-1.png}")
+    );
+}
+
+#[test]
+fn latex_graphics_suggestions_preserve_spaces_and_braces() {
+    let dir = sample_folder("latex-image-completion");
+    let path = dir.join("main.tex");
+    std::fs::create_dir_all(dir.join("figuras")).unwrap();
+    std::fs::write(dir.join("figuras/datos 1.pdf"), "").unwrap();
+    std::fs::write(dir.join("figuras/datos.tex"), "").unwrap();
+    std::fs::write(&path, "} texto").unwrap();
+    let mut app = app_with(&path, false);
+    paint(&mut app);
+    app.track_suggest();
+    app.run(Command::Paste(
+        r"\includegraphics[width=\linewidth]{figuras/dat".into(),
+    ));
+    app.track_suggest();
+    app.track_suggest();
+    assert_eq!(app.preview.markdown.suggest.hits.len(), 1);
+    app.accept_suggest(0);
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        r"\includegraphics[width=\linewidth]{figuras/datos 1.pdf} texto"
+    );
+}
+
+#[test]
+fn latex_paper_table_live_roundtrip() {
+    let path = sample_folder("latex-grid").join("main.tex");
+    let source = "\\usepackage{booktabs}\n\\begin{document}\n";
+    std::fs::write(&path, format!("{source}\\end{{document}}")).unwrap();
+    let mut app = app_with(&path, false);
+    let at = source.chars().count();
+    app.select(at, at);
+    let id = app.editor.active().unwrap().id;
+    assert!(app.run_action(crate::keymap::Action::PaperTable));
+    settle(&mut app);
+    assert!(app.markdown_live());
+    let draft = app.editor.active().unwrap().id;
+    app.paper_table();
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.id, id);
+    let result = doc.text().rope().unwrap().to_string();
+    assert!(result.contains(r"\toprule"));
+    assert!(result.contains(r"\begin{tabular}{@{}lrr@{}}"));
+    assert!(result.ends_with("\\end{table}\n\\end{document}"));
+    app.activate_tab(app.editor.index_of(draft).unwrap());
+    app.paper_table();
+    assert_eq!(
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string(),
+        result
+    );
+}

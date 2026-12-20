@@ -34,6 +34,7 @@ impl Action {
             NewPlugin => "Plugins: New Plugin…",
             EditSnippets => "Edit Snippets",
             EditProjectSnippets => "Edit Project Snippets",
+            PaperTable => "LaTeX Paper Table - Edit or Insert",
             TemplateInforme => "LaTeX Report Template",
             TemplateTesis => "LaTeX Thesis Template",
             TemplateArticulo => "LaTeX Article Template",

@@ -307,6 +307,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::CopyAllSearchResults => t!("workspace-search-tool-copy-all"),
         MenuCommand::OpenSearchInEditor => t!("workspace-search-tool-open-in-editor"),
         MenuCommand::Table(op) => match op {
+            "paper" => "Insertar tabla en LaTeX",
             "row-above" => t!("menu-table-insert-row-above"),
             "row" => t!("menu-table-insert-row-below"),
             "column-left" => t!("menu-table-insert-column-left"),

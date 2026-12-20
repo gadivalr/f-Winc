@@ -60,6 +60,7 @@ pub const ACTIONS: &[Action] = {
         NextResult,
         PreviousResult,
         NewFile,
+        PaperTable,
         TemplateInforme,
         TemplateTesis,
         TemplateArticulo,

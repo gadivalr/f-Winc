@@ -195,11 +195,74 @@ impl App {
         })
     }
 
+    fn paste_figures(&mut self, files: Vec<PathBuf>, png: Option<Vec<u8>>) {
+        use crate::app::figures;
+        if !self.can_paste_into_document() {
+            return;
+        }
+        let Some(doc) = self.editor.active() else {
+            return;
+        };
+        let Some(dir) = doc
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+        else {
+            self.flash("Guarda primero el archivo .tex para poder insertar imágenes.");
+            return;
+        };
+        let Some(source) = doc.text().rope().cloned() else {
+            return;
+        };
+        let arg = figures::in_argument(doc);
+        if doc.has_cursors() || (arg.is_some() && files.len() > 1) {
+            self.flash("Usa un solo cursor y una imagen por argumento.");
+            return;
+        }
+        let target = PasteTarget::new(doc);
+        let at = work_place(&dir, files.iter());
+        self.file_work(
+            &at,
+            move || {
+                let mut created = Vec::new();
+                let result =
+                    figures::prepare(&dir, files, png, arg.is_some(), &source, &mut created);
+                (result, created)
+            },
+            move |app, (result, created)| {
+                match result {
+                    Ok(snippet) => {
+                        if let Some(start) = arg
+                            && let Some(doc) = app.editor.active_mut().filter(|d| target.matches(d))
+                        {
+                            let end = doc.selection.to();
+                            doc.selection = Selection::new(start, end);
+                            app.insert_snippet(snippet);
+                        } else {
+                            app.finish_markdown_paste(&target, snippet)
+                        }
+                    }
+                    Err(e) => app.flash(format!("No se pudo insertar la imagen. {e}")),
+                }
+                app.files_created(created);
+            },
+        );
+    }
+
     /// 把文件 `files` 粘贴到当前文档中。
     ///
     /// Markdown 文档中写成链接（图片写成 `![…](…)`），项目之外的图片先复制到图片目录；其他文档
     /// 中写成文件的绝对路径，每行一个。
     fn paste_files(&mut self, files: Vec<PathBuf>) {
+        if self
+            .editor
+            .active()
+            .is_some_and(|d| d.highlighter.language().id == "latex")
+            && files.iter().all(|f| crate::app::figures::supported(f))
+        {
+            return self.paste_figures(files, None);
+        }
         if !self.can_paste_into_document() {
             return;
         }
@@ -274,6 +337,13 @@ impl App {
     ///
     /// 其他文档、尚未保存的 Markdown 文档中不能粘贴图片，提示原因。
     pub(in crate::app) fn paste_image(&mut self, png: Vec<u8>) {
+        if self
+            .editor
+            .active()
+            .is_some_and(|d| d.highlighter.language().id == "latex")
+        {
+            return self.paste_figures(Vec::new(), Some(png));
+        }
         let dir = match self.markdown_dir() {
             Some(Some(dir)) => dir,
             Some(None) => {

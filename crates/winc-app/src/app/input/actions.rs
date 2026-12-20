@@ -122,6 +122,7 @@ impl App {
             EditSnippets => self.edit_snippet_file(SnippetPlace::User),
             EditProjectSnippets => self.edit_snippet_file(SnippetPlace::Project),
 
+            PaperTable => self.paper_table(),
             TemplateInforme => self.new_file_with_text(
                 include_str!("../../../templates/informe.tex").into(),
                 winc_syntax::find("latex"),

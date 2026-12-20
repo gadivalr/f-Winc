@@ -11,6 +11,7 @@ use winc_preview::markdown::paragraph::Target;
 use winit::keyboard::{Key, NamedKey};
 
 use super::*;
+use crate::app::figures;
 
 mod folder;
 mod references;
@@ -161,6 +162,28 @@ impl App {
             Kind::Reference | Kind::Citation => self.reference_hits(kind, &basis.0, !same),
             Kind::Command => self.command_hits(&basis.0),
             Kind::Link(Target::Anchor) => self.heading_hits(&basis.0),
+            Kind::Link(Target::Image) if self.writes_source(PreviewKind::Latex) => {
+                let (typed, prefix) = folder::split(&basis.0).unwrap_or(("", &basis.0));
+                let mut options = self.entry_hits(typed, prefix, true).unwrap_or_else(|dir| {
+                    unread = Some(dir);
+                    Vec::new()
+                });
+                if typed.is_empty() {
+                    let own = self.editor.active().and_then(|d| d.path.clone());
+                    if let Some(dir) = own.as_deref().and_then(Path::parent) {
+                        for hit in self.file_hits(prefix, true) {
+                            if let Hit::File(_, path) = &hit
+                                && path.parent() != Some(dir)
+                                && let Some(name) = winc_backend::relative_lossy(path, dir)
+                                && figures::safe(&name.replace(std::path::MAIN_SEPARATOR, "/"))
+                            {
+                                options.push(hit);
+                            }
+                        }
+                    }
+                }
+                options
+            }
             Kind::Link(link) => match folder::split(&basis.0) {
                 Some((typed, prefix)) => {
                     let image = link == Target::Image;
@@ -188,11 +211,18 @@ impl App {
     /// 返回打开的目录中匹配 `query` 的文件，不含当前文档；`image` 为真时只返回图片。
     fn file_hits(&mut self, query: &str, image: bool) -> Vec<Hit> {
         let own = self.editor.active().and_then(|d| d.path.clone());
+        let latex = self.writes_source(PreviewKind::Latex);
         let index = &mut self.overlays.picker.index;
         (index.search(query).into_iter())
             .filter_map(|i| Some((index.file(i)?.path.to_owned(), index.absolute(i)?)))
             .filter(|(_, path)| {
-                Some(path) != own.as_ref() && (!image || winc_preview::image::is_image(path))
+                Some(path) != own.as_ref()
+                    && (!image
+                        || if latex {
+                            figures::supported(path)
+                        } else {
+                            winc_preview::image::is_image(path)
+                        })
             })
             .take(SUGGEST_ROWS)
             .map(|(path, abs)| Hit::File(path, abs))
@@ -247,7 +277,11 @@ impl App {
         let from = rope.line_to_char(line).max(caret.saturating_sub(LOOK_BACK));
         let before = rope.slice(from..caret).to_string();
         if latex {
-            let (kind, query) = references::context(&before)?;
+            let (kind, query) = if let Some(path) = figures::argument(&before) {
+                (Kind::Link(Target::Image), path)
+            } else {
+                references::context(&before)?
+            };
             return Some((
                 doc.id,
                 doc.revision,
@@ -467,6 +501,14 @@ impl App {
             }
             return;
         }
+        let latex = self.writes_source(PreviewKind::Latex);
+        if latex
+            && !self.suggest_context().is_some_and(|(_, _, from, kind, q)| {
+                from == start && kind == Kind::Link(Target::Image) && Some(&q) == query.as_ref()
+            })
+        {
+            return;
+        }
         let root = self.editor.root().map(Path::to_path_buf);
         let Some(doc) = self.editor.active() else {
             return;
@@ -476,16 +518,28 @@ impl App {
         };
         let dir = doc.path.as_deref().and_then(Path::parent);
         let target = match &hit {
-            Hit::File(_, file) => winc_editor::paste::link_target(dir, root.as_deref(), file),
-            Hit::Entry(name, path, folder) => {
-                let Some((typed, _)) = query.as_deref().and_then(folder::split) else {
+            Hit::File(_, file) if latex => {
+                let Some(path) = dir.and_then(|d| winc_backend::relative_lossy(file, d)) else {
                     return;
                 };
+                path.replace(std::path::MAIN_SEPARATOR, "/")
+            }
+            Hit::File(_, file) => winc_editor::paste::link_target(dir, root.as_deref(), file),
+            Hit::Entry(name, path, folder) => {
+                let typed = query
+                    .as_deref()
+                    .and_then(folder::split)
+                    .map_or("", |(dir, _)| dir);
                 // 远端的名字按那台主机上的写法，不用虚拟路径中转义后的名字。
                 let native = path
                     .parent()
                     .and_then(|p| winc_backend::relative_lossy(path, p));
-                let name = winc_editor::paste::link_segment(native.as_deref().unwrap_or(name));
+                let name = native.as_deref().unwrap_or(name);
+                let name = if latex {
+                    name.to_owned()
+                } else {
+                    winc_editor::paste::link_segment(name)
+                };
                 format!("{typed}{name}{}", if *folder { "/" } else { "" })
             }
             Hit::Heading(_, _, slug) => format!("#{slug}"),
@@ -496,11 +550,12 @@ impl App {
         };
         let open = matches!(hit, Hit::Entry(_, _, true));
         let caret = doc.selection.head.min(rope.len_chars());
-        let closed = caret < rope.len_chars() && rope.char(caret) == ')';
+        let close = if latex { '}' } else { ')' };
+        let closed = rope.get_char(caret) == Some(close);
         let text = if closed || open {
             target
         } else {
-            format!("{target})")
+            format!("{target}{close}")
         };
         let end = start + text.chars().count() + usize::from(closed && !open);
         if let Some(doc) = self.editor.active_mut() {

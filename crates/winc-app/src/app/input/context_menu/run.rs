@@ -167,6 +167,7 @@ impl App {
                 MenuCommand::MarkdownLineNumbers => {
                     self.settings_toggle(crate::layout::Setting::MarkdownLineNumbers);
                 }
+                MenuCommand::Table("paper") => self.paper_table(),
                 MenuCommand::Table(op) => {
                     self.live_table_tool(op);
                 }

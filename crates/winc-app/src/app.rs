@@ -8,12 +8,14 @@ pub(crate) mod animation;
 pub(crate) mod diff;
 pub(crate) mod editor;
 mod fields;
+mod figures;
 pub(crate) mod git;
 pub(crate) mod hits;
 mod hover;
 mod input;
 mod lifecycle;
 pub(crate) mod lsp;
+mod paper;
 pub(crate) mod plugins;
 pub(crate) mod preview;
 mod release_notes;
@@ -1014,6 +1016,7 @@ pub struct App {
     pub status: status::StatusState,
     /// 编辑区跨帧复用的缓存和待采用的计算结果。
     pub(crate) caches: editor::EditorCaches,
+    paper_drafts: paper::Drafts,
     pub(crate) spelling: spelling::Spelling,
     /// 各类预览的状态：图片、表格、分栏、Markdown 与 PDF。
     pub(crate) preview: preview::PreviewState,

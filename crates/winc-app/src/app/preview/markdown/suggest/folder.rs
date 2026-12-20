@@ -80,7 +80,15 @@ impl App {
             return Ok(Vec::new());
         };
         let prefix = percent_decode(prefix).to_lowercase();
+        let latex = self
+            .editor
+            .active()
+            .is_some_and(|d| d.highlighter.language().id == "latex");
         let shown = |entry: &&DirEntry| match entry.kind {
+            _ if latex && !crate::app::figures::safe(&entry.name) => false,
+            EntryKind::File if latex => {
+                crate::app::figures::supported(&entry.path) && Some(entry.path.as_path()) != own
+            }
             EntryKind::Dir => true,
             EntryKind::File => {
                 Some(entry.path.as_path()) != own

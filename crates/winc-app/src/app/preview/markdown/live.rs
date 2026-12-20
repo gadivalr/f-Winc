@@ -235,7 +235,7 @@ impl App {
         use crate::app::input::context_menu::{MenuCommand, MenuEntry};
         self.live_leaf().filter(|l| l.table)?;
         let item = |op| MenuEntry::Item(MenuCommand::Table(op), true);
-        Some(vec![
+        let mut items = vec![
             item("row-above"),
             item("row"),
             item("column-left"),
@@ -248,7 +248,16 @@ impl App {
             item("delete-row"),
             item("delete-column"),
             item("delete"),
-        ])
+        ];
+        if self
+            .editor
+            .active()
+            .is_some_and(|d| self.paper_drafts.contains_key(&d.id))
+        {
+            items.insert(0, MenuEntry::Separator);
+            items.insert(0, item("paper"));
+        }
+        Some(items)
     }
 
     /// 光标在表格的单元格中时，按 Tab、⇧Tab、回车切换单元格（见 `winc_preview::markdown::cells`）。

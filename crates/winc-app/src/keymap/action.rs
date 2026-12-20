@@ -54,6 +54,7 @@ pub enum Action {
     EditProjectSnippets,
 
     NewFile,
+    PaperTable,
     TemplateInforme,
     TemplateTesis,
     TemplateArticulo,

@@ -1,7 +1,7 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[spanish]{babel}
-\usepackage{lmodern,amsmath,graphicx}
+\usepackage{lmodern,amsmath,graphicx,booktabs}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage[hidelinks]{hyperref}
 
@@ -32,12 +32,12 @@ El cuadro~\ref{tab:datos} presenta dos mediciones de ejemplo.
   \caption{Tiempo registrado en cada ensayo.}
   \label{tab:datos}
   \begin{tabular}{cc}
-    \hline
+    \toprule
     Ensayo & Tiempo (s) \\
-    \hline
+    \midrule
     1 & 2,4 \\
     2 & 2,6 \\
-    \hline
+    \bottomrule
   \end{tabular}
 \end{table}
 

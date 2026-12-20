@@ -36,6 +36,7 @@ impl Action {
             NewPlugin => t!("cmd-new-plugin"),
             EditSnippets => t!("cmd-edit-snippets"),
             EditProjectSnippets => t!("cmd-edit-project-snippets"),
+            PaperTable => "Tabla paper LaTeX - Crear o insertar tabla visual",
             TemplateInforme => "Plantilla LaTeX de informe",
             TemplateTesis => "Plantilla LaTeX de tesis",
             TemplateArticulo => "Plantilla LaTeX de artículo",
