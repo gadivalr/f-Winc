@@ -36,6 +36,7 @@ impl Action {
             EditProjectSnippets => "Edit Project Snippets",
             PaperTable => "LaTeX Paper Table - Edit or Insert",
             TemplateInforme => "LaTeX Report Template",
+            TemplateInformeUdec => "LaTeX UdeC Report Template",
             TemplateTesis => "LaTeX Thesis Template",
             TemplateArticulo => "LaTeX Article Template",
             ToggleSpanishSpelling => "Toggle Spanish Spell Check",

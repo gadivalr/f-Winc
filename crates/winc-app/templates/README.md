@@ -1,12 +1,18 @@
 # Escritura académica en winx
 
 Abre la paleta de comandos con **Ctrl+Mayús+P** o **F1** y busca **Plantilla**.
-Elige [informe](informe.tex), [tesis](tesis.tex) o [artículo](articulo.tex).
+Elige [informe UdeC](informe_udec.tex), [informe](informe.tex), [tesis](tesis.tex) o [artículo](articulo.tex).
 Cada plantilla se abre en una pestaña nueva. Guarda el archivo con extensión
 `.tex` y compílalo con pdfLaTeX. Para actualizar el índice y las referencias,
 usa latexmk o repite la compilación. Necesitas los paquetes de LaTeX para español
 y las fuentes Latin Modern. La tesis es un modelo general que puedes adaptar a
 las normas de tu universidad.
+
+El **informe UdeC** sigue el formato del Departamento de Ingeniería Eléctrica:
+edita tus datos en los `\newcommand` del inicio (asignatura, semestre, título,
+autor, profesor y fecha). Usa Times, márgenes de 2,5 cm, numeración centrada al
+pie y referencias IEEE. Si quieres incluir el logo, copia
+`logos/logo_udec.pdf` o `logos/logo_udec.png` junto al `.tex`.
 
 ## Corrector ortográfico
 

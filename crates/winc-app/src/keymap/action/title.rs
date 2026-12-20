@@ -38,6 +38,7 @@ impl Action {
             EditProjectSnippets => t!("cmd-edit-project-snippets"),
             PaperTable => "Tabla paper LaTeX - Crear o insertar tabla visual",
             TemplateInforme => "Plantilla LaTeX de informe",
+            TemplateInformeUdec => "Plantilla LaTeX de informe UdeC",
             TemplateTesis => "Plantilla LaTeX de tesis",
             TemplateArticulo => "Plantilla LaTeX de artículo",
             ToggleSpanishSpelling => "Activar o desactivar corrector ortográfico en español",

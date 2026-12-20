@@ -56,6 +56,7 @@ pub enum Action {
     NewFile,
     PaperTable,
     TemplateInforme,
+    TemplateInformeUdec,
     TemplateTesis,
     TemplateArticulo,
     ToggleSpanishSpelling,

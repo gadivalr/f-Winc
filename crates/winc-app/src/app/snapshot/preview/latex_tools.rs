@@ -110,6 +110,7 @@ fn spelling_templates_open_separate_latex_documents() {
     let original = app.editor.active().unwrap().id;
     for (action, title) in [
         (Action::TemplateInforme, "Título del informe"),
+        (Action::TemplateInformeUdec, "UNIVERSIDAD DE CONCEPCIÓN"),
         (Action::TemplateTesis, "Título de la tesis"),
         (Action::TemplateArticulo, "Título del artículo"),
     ] {

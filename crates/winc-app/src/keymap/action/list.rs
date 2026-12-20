@@ -62,6 +62,7 @@ pub const ACTIONS: &[Action] = {
         NewFile,
         PaperTable,
         TemplateInforme,
+        TemplateInformeUdec,
         TemplateTesis,
         TemplateArticulo,
         ToggleSpanishSpelling,

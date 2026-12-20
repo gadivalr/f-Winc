@@ -127,6 +127,10 @@ impl App {
                 include_str!("../../../templates/informe.tex").into(),
                 winc_syntax::find("latex"),
             ),
+            TemplateInformeUdec => self.new_file_with_text(
+                include_str!("../../../templates/informe_udec.tex").into(),
+                winc_syntax::find("latex"),
+            ),
             TemplateTesis => self.new_file_with_text(
                 include_str!("../../../templates/tesis.tex").into(),
                 winc_syntax::find("latex"),
