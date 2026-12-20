@@ -9,16 +9,10 @@ use cpui_render::{Font, Frame, Rect};
 
 use crate::app::preview::pdf::{GAP, PdfTool, ZOOM_RANGE};
 use crate::app::{App, Hover};
-use crate::theme::{Palette, RADIUS_POPUP};
+use crate::theme::RADIUS_POPUP;
 
-/// 页面与缩略图的占位底色：深色主题贴合编辑器底色，浅色主题保持纸张纯白。
-fn page_bg(p: &Palette) -> cpui_render::Color {
-    if p.dark {
-        p.editor_bg
-    } else {
-        cpui_render::Color::hex(0xffffff)
-    }
-}
+/// 页面与缩略图使用白色纸张底色，保留 PDF 原本的颜色。
+const PAPER: cpui_render::Color = cpui_render::Color::hex(0xffffff);
 
 /// 缩略图栏的宽度（逻辑像素）。
 const STRIP_WIDTH: f32 = 136.0;
@@ -43,10 +37,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     let Some(Ok(pages)) = app.preview.pdf.pages.clone() else {
         return;
     };
-    let (border, bg) = (p.border, page_bg(p));
-    app.preview
-        .pdf
-        .sync_dark_theme(p.dark.then_some((p.editor_bg, p.text)));
+    let border = p.border;
     let scale = frame.scale();
     // 位图按物理像素对齐：位置和大小都取整到物理像素，绘制时不经插值，线条和文字保持清晰。
     let snap = |v: f32| (v * scale).round() / scale;
@@ -107,7 +98,7 @@ pub(in crate::view) fn draw(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         );
         // 页面四周一圈细边框与背景区分，裁剪到正文区域内：滚出顶部的页不画到标签栏上。
         frame.rect_clipped(page.inset(-1.0, -1.0), 0.0, border, body);
-        frame.rect_clipped(page, 0.0, bg, body);
+        frame.rect_clipped(page, 0.0, PAPER, body);
         match app.preview.pdf.rendered.get(&i) {
             Some(pixels) if (pixels.width, pixels.height) == (dw, dh) => {
                 frame.pixels((page.x, page.y), dw, dh, &pixels.rgba, body);
@@ -162,7 +153,7 @@ fn draw_strip(
             p.accent,
             p.text,
             p.text_muted,
-            page_bg(p),
+            PAPER,
         )
     };
     frame.surface_clipped(strip, 0.0, sidebar_bg, visible);
@@ -256,11 +247,7 @@ fn draw_failure(app: &App, frame: &mut Frame<'_>, page: Rect, reason: &str) {
     let tw = frame.measure(Font::ui(size), &text);
     let row = Rect::new(page.x, page.y + page.h / 2.0 - 12.0, page.w, 24.0);
     let baseline = crate::view::ui_baseline(app, row, size);
-    let color = if app.palette.dark {
-        app.palette.text_muted
-    } else {
-        cpui_render::Color::hex(FAILURE_TEXT)
-    };
+    let color = cpui_render::Color::hex(FAILURE_TEXT);
     frame.text(
         Font::ui(size),
         ((page.x + (page.w - tw) / 2.0).round(), baseline),

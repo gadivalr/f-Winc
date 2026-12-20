@@ -59,3 +59,26 @@ fn command_scroll_zooms_the_pdf_without_resizing_the_editor() {
     assert_eq!(app.preview.pdf.zoom, 1.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[test]
+fn dark_mode_preserves_pdf_page_and_thumbnail_colors() {
+    let dir = sample_folder("pdf-original-colors");
+    let path = dir.join("colors.pdf");
+    std::fs::write(&path, sample_pdf(2)).unwrap();
+    for dark in [true, false] {
+        let app = open_pdf(&path, dark);
+        let pdf = &app.preview.pdf;
+        let doc = winc_preview::pdf::Document::open(&path).unwrap();
+        for image in [&pdf.rendered[&0], &pdf.thumbs[&0]] {
+            let original = doc.render(0, image.width, image.height).unwrap();
+            assert!(
+                image.rgba == original.rgba,
+                "dark={dark}, width={}",
+                image.width
+            );
+        }
+        drop(doc);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
